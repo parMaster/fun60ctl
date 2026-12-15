@@ -32,7 +32,7 @@ The first layout, from the user, as a pilot sees it:
 ## Decisions
 
 - **fun60ctl talks to ViGEmBus directly**, with `golang.org/x/sys/windows` (`CM_Get_Device_Interface_List`, `CreateFile`, `DeviceIoControl`). The result is still one `.exe` that needs only the ViGEmBus driver installed. Dropped for now: shipping `ViGEmClient.dll` (no upstream prebuilt), and vJoy (a generic joystick, not an Xbox pad). We go back to these only if the direct route hits a wall.
-- **The ViGEm code is its own package, with no cgo**, for example `internal/vigem`. Then `GOOS=windows go vet` and the linter can check it from the macOS CI runner, which can't cross-compile the cgo hidapi code.
+- **The ViGEm code is its own package, with no cgo**, for example `internal/vigem`. Then `GOOS=windows go vet` and a `GOOS=windows` golangci-lint run can check it from the macOS CI runner, which can't cross-compile the cgo hidapi code. The package also has a stub for other systems, so no Windows-only code sits in package `main`, which can't be vetted for Windows from macOS.
 - **The mapping logic doesn't depend on the platform.** Config parsing, key names, dead zone, curve, stick pairs and throttle integration all live in code that tests on macOS. Only the pad output is Windows-only. On other systems, `gamepad` fails with "gamepad needs Windows and the ViGEmBus driver".
 - **The config is a small line-based text file, stdlib only.** It allows `#` comments, so users can annotate their layouts. One file per game gives several setups without extra work. The shape:
 
@@ -66,7 +66,8 @@ The first layout, from the user, as a pilot sees it:
 ## Traps
 
 - `openBoard` picks only page `0xFFFF` usage 2 (`main.go`, `openBoard`). The depth reports arrive on interface 1. On Windows that's a separate HID path per top-level collection: consumer `0x0C` usage 1, and `0xFFFF` usage 1. Which one delivers report ID 5 is not yet observed on Windows. Find out with `-v` first, and pick that one by page and usage, not by interface number.
-- On Windows, hidapi puts the report ID first in a read buffer (`05 1b …`), per README "How it works". On macOS it may not. Parse both, like `proto.Echoes`.
+- hidapi puts the report ID first in an input-report read buffer when the device uses numbered reports (`05 1b …`; go-hid `Device.ReadWithTimeout` doc). Parse with and without it, like `proto.Echoes`, to be safe.
+- Report ID 5 also carries the layer announcement `0F <layer>` (README, "Hardware results"). Only `1b` reports are depth. Skip anything else, or an `actuation` switch mid-session reads as a depth value.
 - The board sends nothing while keys are still. Throttle integration and pad updates must run on a timer (for example 100 Hz), not only when a report arrives. Otherwise a held throttle key stops moving the throttle.
 - Several reports can arrive in the same millisecond (the capture shows about a fifth in bursts). Drain all pending reports before computing an output, rather than one per tick.
 - ViGEmBus needs `IOCTL_VIGEM_CHECK_VERSION` with version 1 before anything else. A plugin needs a free serial number (the client tries 1, 2, … until one succeeds), then `IOCTL_VIGEM_WAIT_DEVICE_READY` for that serial. Reports sent before ready can fail. Older drivers reject the wait with `ERROR_INVALID_PARAMETER`, which the client treats as success (`ViGEmClient.cpp`, `vigem_target_add`).
@@ -79,7 +80,7 @@ The first layout, from the user, as a pilot sees it:
 
 - [ ] `fun60ctl keys` prints code, name and depth when a key goes down, over the cable on Windows — proof: Q shows `0x08 q`, Space `0x29 space`, and the user reads off right Shift and right Ctrl.
 - [ ] The key name table matches the board for the keys in the first layout — proof: `keys` shows the expected name for A, D, W, S, Q, E, right Shift, right Ctrl and Space. Any wrong guess is fixed in the table.
-- [ ] Depth reports parse with and without the leading report ID — proof: a unit test with bytes from the capture (`1b 6c 01 08` → Q, 3.64 mm).
+- [ ] Depth reports parse with and without the leading report ID, and a `0F` layer report is skipped — proof: a unit test with bytes from the capture (`1b 6c 01 08` → Q, 3.64 mm) and a `0F 01` report.
 - [ ] The config parses the example above and rejects bad lines with the line number — proof: unit tests for a valid file, an unknown key, an unknown output and a bad number.
 - [ ] Stick pairs, dead zone, full point and curve give the right output — proof: table tests, including a centered stick when both keys are fully down, and full deflection at `full`.
 - [ ] The throttle rises at `rate` %/s at a full press, slower at a partial one, and holds when released — proof: a unit test with a fake clock, plus on hardware the right trigger in the Windows "Set up USB game controllers" panel (`joy.cpl`) or a gamepad tester.
@@ -90,7 +91,7 @@ The first layout, from the user, as a pilot sees it:
 - [ ] `gamepad` and `keys` refuse the dongle with a clear message — proof: `-dongle gamepad pilot.conf` prints it.
 - [ ] `info`, `actuation` and `light` are unchanged — proof: the existing tests pass, and `actuation next` works on the cable.
 - [ ] The README documents `gamepad`, `keys`, the config format with the pilot example, ViGEmBus install, and the depth-streaming protocol under How it works — proof: the sections exist.
-- [ ] CI checks the Windows-only code — proof: a `GOOS=windows go vet` step for the ViGEm package passes on the macOS runner.
+- [ ] CI checks the Windows-only code — proof: `GOOS=windows go vet` and a `GOOS=windows` golangci-lint run on the ViGEm package both pass on the macOS runner.
 - [ ] `docs/backlog/analog-gamepad-bridge.md` is removed — proof: `git rm` in the final commit.
 
 ## Work order
