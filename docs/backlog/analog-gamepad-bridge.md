@@ -77,8 +77,12 @@ have failed.
   depth reports. A text box on the app's page stayed empty, so the app swallows the keystrokes on its
   own page, but the board still sends them. The game will see both a key press and an axis, so the
   gamepad keys need to be unbound or moved out of the way (see the plan below).
-- Not checked: whether the board stops streaming by itself (on a timeout, or when the host
-  disconnects without sending "off").
+- **Streaming stays on when the host goes away.** Test: simulation mode on, the page's send methods
+  stubbed out so it couldn't send "off", tab closed. A fresh tab that only listened, without
+  entering simulation mode or sending any command, got 661 depth reports in 26 s. So the board
+  keeps streaming until it gets "off". fun60ctl must send "off" on every exit, including Ctrl+C,
+  and should send "off" on start before "on", to clean up after a crash. Not checked: whether
+  unplugging the board clears it.
 - The capture file is not in the repo. Its findings are all here.
 
 ## Next: plan the command
