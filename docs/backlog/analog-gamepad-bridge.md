@@ -1,5 +1,5 @@
 ---
-worth: later
+worth: yes
 added: 2026-12-16
 ---
 # analog gamepad bridge: key depth as Xbox controller axes on Windows
@@ -27,44 +27,56 @@ or Bluetooth. That fits a bandwidth limit of the radio links.
 
 A Panda3D forum post says sniffing FUN60 HID traffic showed no depth
 ([thread](https://discourse.panda3d.org/t/how-to-get-readings-from-he-magnetic-keyboard-exmp-fun60/31507)).
-That person probably sniffed normal typing. The guess is that the app sends a command that turns
-depth streaming on, and that normal typing never sends it.
+That person probably sniffed normal typing. The capture below confirms it: the app sends a command
+that turns depth streaming on, and normal typing never sends it.
 
-## The unknown that settles `worth`
+## Capture results (2026-12-16, Windows, Chrome, cable)
 
-How does the depth reach the host, and how fast? The capture below answers it.
+The app was captured with a DevTools logger that wrapped the `HIDDevice` send and receive methods and
+listened for `inputreport` events. Keys pressed: Q a few times, then Q and W together and one at a
+time to different depths, then Space. The capture had 2 commands and 981 depth reports over ~16 s.
 
-- **Which keys:** all keys in one report, a chosen list, or one key at a time. Simulation mode in the
-  app may only watch one key. If so, fun60ctl could rotate the watched key across the 6–10 bound
-  keys. Each key then updates N times slower, so the cost of switching keys decides if that works.
-- **Which channel:** feature reports or input reports. Today's feature-report round trip
-  (command → ~50 ms → `GET_REPORT`) gives only ~20 Hz, which is too slow if depth must be polled
-  that way. Input reports pushed by the board would be much better. The board already pushes input
-  report ID 5 on the vendor interface (`0F <layer>` on a layer change, see README), so a pushed depth
-  report is plausible.
-- **Format and rate:** which bytes hold the key index and the depth, the units (raw ADC or 0.01 mm),
-  and how many reports arrive per second.
+**Start and stop.** One feature report on the vendor interface (`ffff:2`, the one fun60ctl
+already uses), in the usual frame format with the checksum in byte 7:
 
-If the depth turns out to be one key at a time and slow to switch, the answer is `no` for multi-axis
-use. Record why and keep the item as a `no`.
+```
+1b 01 00 00 00 00 00 e3    depth streaming on
+1b 00 00 00 00 00 00 e4    depth streaming off
+```
 
-## Capture steps (Chrome on the PC, cable connected)
+The command names no key. The board streams every key, whichever key the app shows.
 
-1. Open app.monsgeek.com in Chrome. Open DevTools → Console **before** you connect the board in
-   the page.
-2. Paste a logger that wraps `HIDDevice.prototype.sendFeatureReport`, `receiveFeatureReport`,
-   `sendReport`, and listens for `inputreport` events on every device the page opens. Log the
-   direction, report ID, a timestamp and the bytes as hex. The earlier `FC` capture used the same
-   method with the feature-report methods only (see README, "Hardware results"). This time input
-   reports matter most.
-3. Connect the board in the page. Enter simulation mode on one key.
-4. Press that key slowly to the bottom and back up, a few times. Then pick a second key and repeat.
-   Then try two keys at once, if the app allows it.
-5. Leave simulation mode. Save the whole console log to a file in the repo's `tmp/`.
-6. Decode: the enter/leave commands, the key index, the depth bytes, the report rate. Then check
-   whether the board accepts more than one key, and how long a key switch takes.
+**Depth report.** Input report ID 5, pushed by the board on the *other* vendor collection
+(`c:1,ffff:1`; the `0F <layer>` announcement is also report ID 5, likely on the same one), not on
+`ffff:2`:
 
-## After the capture, if it works
+```
+1b <depth lo> <depth hi> <key> 00 …    (31 bytes, rest zero)
+```
+
+- Depth is little-endian, in 0.01 mm: 0 at rest, ~3.64 mm at the bottom (max seen 365). Releasing
+  a key ends with a report of 0.
+- Key index: Q = `0x08`, W = `0x0E`, Space = `0x29`. That fits `column × 6 + row`, with Q in
+  column 1, row 2, W in column 2, row 2, and Space in column 6, row 5. It's a guess from three keys,
+  so check more keys before relying on it.
+
+**Rate.** The board sends a report when a key moves ~0.1 mm (most steps are 10 units; fast moves
+skip to 11–16), and nothing while keys are still. During movement, reports come ~2 ms apart, up to
+77 in 100 ms. About a fifth arrive bunched in the same millisecond, likely Chrome delivering a batch.
+
+**Several keys at once work.** With Q and W both pressed, their reports interleave report by
+report. There is no single watched key and no switching cost, which was the main way this could
+have failed.
+
+**Open points:**
+
+- Resolution is ~35 steps per key, which is coarse but fine for throttle and rudder. Smoothing
+  would help.
+- Not checked: whether keys still type normally while streaming is on, and whether the board
+  stops streaming by itself (on a timeout, or when the host disconnects without sending "off").
+- The capture file is not in the repo. Its findings are all here.
+
+## Next: plan the command
 
 Write a plan with `planning:plan` for a `fun60ctl gamepad` command:
 
@@ -78,4 +90,6 @@ Write a plan with `planning:plan` for a `fun60ctl gamepad` command:
   an axis. A separate actuation layer with a deep actuation point, or unbound keys in the vendor
   app, might avoid that.
 - The repo code to build on: `internal/proto/proto.go` (frames, checksum) and the HID open path in
-  `main.go`. On Windows the vendor interface is `MI_02`, page `0xFFFF`, usage 2 (see README).
+  `main.go`. On Windows the command interface is `MI_02`, page `0xFFFF`, usage 2 (see README). The
+  depth reports come on the collection with page `0xFFFF`, usage 1, so fun60ctl has to open that
+  one too and read input reports from it.
