@@ -56,9 +56,9 @@ The command names no key. The board streams every key, whichever key the app sho
 
 - Depth is little-endian, in 0.01 mm: 0 at rest, ~3.64 mm at the bottom (max seen 365). Releasing
   a key ends with a report of 0.
-- Key index: Q = `0x08`, W = `0x0E`, Space = `0x29`. That fits `column × 6 + row`, with Q in
-  column 1, row 2, W in column 2, row 2, and Space in column 6, row 5. It's a guess from three keys,
-  so check more keys before relying on it.
+- Key index = `column × 6 + row`, counted from 0. Confirmed on 11 keys: Q `0x08`, W `0x0E`,
+  E `0x14`, R `0x1A`, T `0x20`, Y `0x26` (row 2), A `0x09`, S `0x0F`, D `0x15`, F `0x1B` (row 3),
+  Space `0x29` (column 6, row 5).
 
 **Rate.** The board sends a report when a key moves ~0.1 mm (most steps are 10 units; fast moves
 skip to 11–16), and nothing while keys are still. During movement, reports come ~2 ms apart, up to
@@ -72,8 +72,13 @@ have failed.
 
 - Resolution is ~35 steps per key, which is coarse but fine for throttle and rudder. Smoothing
   would help.
-- Not checked: whether keys still type normally while streaming is on, and whether the board
-  stops streaming by itself (on a timeout, or when the host disconnects without sending "off").
+- **Keys keep typing while streaming is on.** A second capture logged `keydown`/`keyup` events
+  next to the depth reports: in simulation mode, each key sent its normal keystroke alongside its
+  depth reports. A text box on the app's page stayed empty, so the app swallows the keystrokes on its
+  own page, but the board still sends them. The game will see both a key press and an axis, so the
+  gamepad keys need to be unbound or moved out of the way (see the plan below).
+- Not checked: whether the board stops streaming by itself (on a timeout, or when the host
+  disconnects without sending "off").
 - The capture file is not in the repo. Its findings are all here.
 
 ## Next: plan the command
