@@ -98,3 +98,11 @@ func (p *Pad) ioctl(code uint32, in []byte) error {
 	var n uint32
 	return windows.DeviceIoControl(p.bus, code, &in[0], uint32(len(in)), nil, 0, &n, nil)
 }
+
+// submit encodes the report request for a kind of pad.
+func submit(k Kind, serial uint32, r Report) (ioctl uint32, in []byte) {
+	if k == DualShock4 {
+		return ioctlDS4Submit, ds4Submit(serial, r)
+	}
+	return ioctlXUSBSubmit, xusbSubmit(serial, r)
+}

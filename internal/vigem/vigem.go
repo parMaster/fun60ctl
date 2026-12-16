@@ -96,14 +96,6 @@ func pluginTarget(serial uint32, k Kind) []byte {
 	return b
 }
 
-// submit encodes the report request for a kind of pad.
-func submit(k Kind, serial uint32, r Report) (ioctl uint32, in []byte) {
-	if k == DualShock4 {
-		return ioctlDS4Submit, ds4Submit(serial, r)
-	}
-	return ioctlXUSBSubmit, xusbSubmit(serial, r)
-}
-
 // xusbSubmit encodes XUSB_SUBMIT_REPORT (20 bytes).
 func xusbSubmit(serial uint32, r Report) []byte {
 	b := make([]byte, 20)
