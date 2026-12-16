@@ -89,7 +89,7 @@ The first layout, from the user, as a pilot sees it:
 - [ ] A crash leaves nothing that blocks the next run — proof: kill the process from Task Manager, then start `gamepad` again. It runs, and streaming stops on its next exit.
 - [x] Without ViGEmBus installed, `gamepad` fails with a message naming the driver — proof: the error text, checked by a unit test on the bus-not-found path, or on a PC without the driver. Done by unit test: `TestBusPath` returns `ErrNoBus`, whose text names the driver and where to get it.
 - [x] `gamepad` and `keys` refuse the dongle with a clear message — proof: `-dongle gamepad pilot.conf` prints it. Done by unit test: `TestStreamDepthRefusesDongle`.
-- [ ] `info`, `actuation` and `light` are unchanged — proof: the existing tests pass, and `actuation next` works on the cable.
+- [x] `info`, `actuation` and `light` are unchanged — proof: the existing tests pass, and `actuation next` works on the cable. Done: tests pass, and `actuation next` worked on Windows with the rc1 build.
 - [x] The README documents `gamepad`, `keys`, the config format with the pilot example, ViGEmBus install, and the depth-streaming protocol under How it works — proof: the sections exist.
 - [ ] CI checks the Windows-only code — proof: `GOOS=windows go vet` and a `GOOS=windows` golangci-lint run on the ViGEm package both pass on the macOS runner. Both pass locally. The steps are in `ci.yml` (commit a2d2a82, by the user, since this session can't push workflow files). They first run on a PR into `main`.
 - [x] `docs/backlog/analog-gamepad-bridge.md` is removed — proof: `git rm` in the final commit.
