@@ -27,3 +27,16 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
+
+      # The ViGEm package builds only on Windows. It has no cgo, so the macOS
+      # runner can vet and lint it with GOOS=windows.
+      - name: vet Windows-only code
+        run: GOOS=windows go vet ./internal/vigem/...
+
+      - name: lint Windows-only code
+        uses: golangci/golangci-lint-action@v9
+        env:
+          GOOS: windows
+        with:
+          version: v2.15.0
+          args: ./internal/vigem/...
