@@ -40,8 +40,9 @@ var (
 // cmdGamepad feeds key depth into virtual pads, one per config, until
 // Ctrl+C. The pads are plugged in first, in order, so a missing driver fails
 // before the keyboard is touched. On exit, streaming stops first, then the
-// pads are unplugged.
-func cmdGamepad(b board, cfgs []pad.Config) error {
+// pads are unplugged. When the config file changes, the new mapping takes
+// over while the pads stay plugged in.
+func cmdGamepad(b board, path string, cfgs []pad.Config) error {
 	if b.isDongle() {
 		return errNeedCable
 	}
@@ -72,12 +73,27 @@ func cmdGamepad(b board, cfgs []pad.Config) error {
 		}
 		fmt.Println("press Ctrl+C to stop")
 	}
+	fmt.Printf("watching %s: saved changes apply right away\n", path)
 	set := func(d proto.Depth) {
 		for _, p := range pads {
 			p.m.Set(d)
 		}
 	}
+	watch := newConfigWatcher(path)
 	return streamDepth(b, set, func(dt time.Duration) error {
+		if next, err := watch.poll(dt); err != nil {
+			fmt.Printf("%s %v\n  still running the last good config\n", time.Now().Format("15:04:05"), err)
+		} else if next != nil {
+			if err := fitsRunningPads(cfgs, next); err != nil {
+				fmt.Printf("%s %s: %v\n  restart fun60ctl to apply it; still running the last config\n", time.Now().Format("15:04:05"), path, err)
+			} else {
+				for i, p := range pads {
+					p.m.Reconfigure(next[i])
+				}
+				cfgs = next
+				fmt.Printf("%s %s reloaded\n", time.Now().Format("15:04:05"), path)
+			}
+		}
 		for i, p := range pads {
 			out := p.m.Update(dt)
 			if p.sent != nil && out == *p.sent {

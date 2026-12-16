@@ -89,7 +89,7 @@ Games see the pad like a real one, with analog sticks, triggers and every button
 It works over the USB cable only, because the board streams key depth only there.
 
 1. Install the [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver once. It's the driver that provides the virtual pad.
-2. Write a config, or start from [`examples/pilot.conf`](examples/pilot.conf).
+2. Write a config, or start from an example: [`examples/msfs.conf`](examples/msfs.conf) for Microsoft Flight Simulator, [`examples/ksp.conf`](examples/ksp.conf) for Kerbal Space Program, or [`examples/pilot.conf`](examples/pilot.conf), which lists every control and option.
 3. Run `fun60ctl gamepad pilot.conf` and leave it running. Ctrl+C or closing the window stops it.
 
 The example is for a flight sim, flown like a sidestick:
@@ -99,7 +99,7 @@ The example is for a flight sim, flown like a sidestick:
 | A / D | roll | left stick X |
 | W / S | pitch (W = nose down) | left stick Y |
 | Q / E | rudder | right stick X |
-| right Shift / right Ctrl | throttle up / down | right trigger |
+| right Shift / right Ctrl | throttle up / down | right stick Y |
 | Space | brakes | left trigger |
 
 The example also lists every other pad control, commented out: the right stick's Y axis, the other trigger forms, the buttons and the D-pad.
@@ -110,19 +110,26 @@ left_x  = a d          # a key pair is one axis: negative key, positive key
 left_y  = s w
 right_x = q e
 left_trigger  = space                          # press depth sets the trigger
-right_trigger = throttle rshift rctrl rate=10  # up key, down key, % per second at a full press
+right_y = throttle rshift rctrl rate=25        # up key, down key, % per second at a full press
 deadzone = 0.2         # mm of travel ignored at the top
 full     = 3.4         # mm where an output reaches 100%
 curve    = 1.0         # output = input^curve
 ```
 
-- Outputs: `left_x`, `left_y`, `right_x`, `right_y` take two keys. `left_trigger`, `right_trigger` take one key, or `throttle <up> <down> [rate=N]`. Unmapped outputs stay at zero.
+- Outputs: `left_x`, `left_y`, `right_x`, `right_y` take two keys. `left_trigger`, `right_trigger` take one key. Any of them can instead be `throttle <up> <down> [rate=N]`. Unmapped outputs stay at zero.
+- `max=N` at the end of any axis line sets its output at a full press, in percent: `left_x = a d max=60` gives 60% at a full press and, with `curve = 1`, 30% at half travel. `curve` shapes the slope, `max` scales all of it. On a throttle, `max` is where it stops.
+- `follow=N` on a stick axis or a direct trigger makes it follow the key at most N% of full travel per second, like a stick with some weight. The key sets a target and the axis glides there, and back to rest when you let go. `follow=200` takes half a second from center to full, and small corrections still arrive quickly. Without it the axis is instant. A throttle moves at its `rate=` instead.
+- `game_deadzone = N` skips the dead zone a game puts around a stick's center, N percent of half the axis. With it, a light press moves the game's axis a little instead of nothing, and a stick throttle has no dead band at 50%. MSFS ignores about 26.5% on the right stick, the value Windows recommends; set `game_deadzone = 26.5` there.
 - Buttons take one key: `button_a`, `button_b`, `button_x`, `button_y`, `button_lb`, `button_rb`, `button_back`, `button_start`, `button_guide`, `button_lstick`, `button_rstick` (stick clicks), and `dpad_up`, `dpad_down`, `dpad_left`, `dpad_right`. A button goes down when the key passes `press` mm (default 1.0), and lets go 0.1 mm above that, so it doesn't flicker at the edge.
-- A throttle holds its value. A light press moves it slowly, a full press at `rate` percent per second. It starts at 0.
+- A throttle holds its value. A light press moves it slowly, a full press at `rate` percent per second. It starts at 0. On a stick axis it covers the whole axis, from the bottom (0%) to the top (100%), which suits a full-range throttle axis like "Throttle axis" in MSFS. On a trigger it covers the trigger, which such an axis reads as only its upper half.
 - Keys are names (`a`, `space`, `rshift`) or codes (`0x29`). Run `fun60ctl keys` and press a key to see its code and name. Names for keys other than Tab, Q W E R T Y, A S D F, Space, left Alt, right Shift and right Ctrl are inferred from the key matrix, so check them with `keys` before you rely on them.
 - The keys still type while the pad runs. In the game, unbind them from their keyboard actions and bind only the pad axes. Shift and Ctrl are modifiers, so Shift+A reaches the game while you hold the throttle key.
 
-Use one config per game, for example `ksp.conf` and `msfs.conf`.
+Use one config per game, like the examples.
+
+In MSFS, use `type = ds4`. MSFS cuts a band out of the middle of every Xbox stick axis and sends 50% there, so a throttle on an Xbox stick skips 40–60%. It reads a DualShock 4 as raw axes. [`examples/msfs.conf`](examples/msfs.conf) is set up this way, with the bindings to make in MSFS.
+
+The config reloads while `gamepad` runs: save the file and the new mapping takes over, with the pads still plugged in, so the game never sees a pad disconnect. A config with an error is reported and the last good one keeps running. Adding or removing a pad, or changing its `type`, needs a restart.
 
 ### More than one pad
 

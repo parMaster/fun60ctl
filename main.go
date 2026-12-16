@@ -120,7 +120,7 @@ func run(args []string) error {
 	case cmd == "keys":
 		return cmdKeys(b)
 	case cmd == "gamepad":
-		return cmdGamepad(b, cfg)
+		return cmdGamepad(b, args[1], cfg)
 	case args[0] == "light" && len(args) == 1:
 		return cmdGetLight(b)
 	case args[0] == "light":

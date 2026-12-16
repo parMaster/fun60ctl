@@ -56,8 +56,16 @@ var stickNames = map[string]int{"left_x": LeftX, "left_y": LeftY, "right_x": Rig
 
 var triggerNames = map[string]int{"left_trigger": LeftTrigger, "right_trigger": RightTrigger}
 
-// Pair drives one stick axis: Neg pushes it negative, Pos positive.
-type Pair struct{ Neg, Pos byte }
+// Pair drives one stick axis: Neg pushes it negative, Pos positive. As a
+// throttle, Pos moves it up and Neg down at Rate percent per second, over the
+// whole axis: 0% is the bottom, where it starts, and 100% the top.
+type Pair struct {
+	Neg, Pos byte
+	Throttle bool
+	Rate     float64
+	Max      float64 // output at a full press, 0..1; 0 means 1
+	Follow   float64 // most % of full travel per second the output moves; 0 is instant
+}
 
 // Trigger drives one trigger, either directly from one key's depth, or as a
 // throttle that Up and Down move at Rate percent per second.
@@ -66,19 +74,22 @@ type Trigger struct {
 	Throttle bool
 	Up, Down byte
 	Rate     float64
+	Max      float64 // output at a full press, 0..1; 0 means 1
+	Follow   float64 // most % of full travel per second the output moves; 0 is instant
 }
 
 // Config maps keys to pad outputs. A nil entry stays at zero, and a button
 // missing from Buttons stays up.
 type Config struct {
-	Sticks   [stickCount]*Pair
-	Triggers [triggerCount]*Trigger
-	Buttons  map[uint16]byte // button bit -> key
-	Deadzone float64         // mm of travel ignored at the top
-	Full     float64         // mm where the output reaches 100%
-	Curve    float64         // output = input^Curve
-	Press    float64         // mm where a button goes down
-	Type     Type            // the kind of pad games see
+	Sticks       [stickCount]*Pair
+	Triggers     [triggerCount]*Trigger
+	Buttons      map[uint16]byte // button bit -> key
+	Deadzone     float64         // mm of travel ignored at the top
+	Full         float64         // mm where the output reaches 100%
+	Curve        float64         // output = input^Curve
+	Press        float64         // mm where a button goes down
+	GameDeadzone float64         // % of a stick's half travel the game ignores; stick outputs start past it
+	Type         Type            // the kind of pad games see
 }
 
 // Type is the kind of pad games see. Every type takes the same controls,
@@ -110,7 +121,7 @@ type section struct {
 }
 
 func newSection(base Config, line int) *section {
-	cfg := Config{Buttons: map[uint16]byte{}, Deadzone: base.Deadzone, Full: base.Full, Curve: base.Curve, Press: base.Press, Type: base.Type}
+	cfg := Config{Buttons: map[uint16]byte{}, Deadzone: base.Deadzone, Full: base.Full, Curve: base.Curve, Press: base.Press, GameDeadzone: base.GameDeadzone, Type: base.Type}
 	return &section{cfg: cfg, seen: map[string]bool{}, line: line}
 }
 
@@ -229,11 +240,27 @@ func parseHeader(line string) (int, error) {
 
 func (c *Config) set(name string, f []string) error {
 	if axis, ok := stickNames[name]; ok {
-		keys, err := parseKeys(name, f, 2, "a negative and a positive key, like: left_x = a d")
+		throttle := f[0] == "throttle"
+		if throttle {
+			f = f[1:]
+		}
+		f, o, err := cutOptions(name, f, throttle)
 		if err != nil {
 			return err
 		}
-		c.Sticks[axis] = &Pair{Neg: keys[0], Pos: keys[1]}
+		if throttle {
+			keys, err := parseKeys(name, f, 2, throttleHint(name))
+			if err != nil {
+				return err
+			}
+			c.Sticks[axis] = &Pair{Throttle: true, Pos: keys[0], Neg: keys[1], Rate: o.rate, Max: o.max}
+			return nil
+		}
+		keys, err := parseKeys(name, f, 2, "a negative and a positive key, and optional max=N and follow=N, like: "+name+" = a d max=60 follow=200")
+		if err != nil {
+			return err
+		}
+		c.Sticks[axis] = &Pair{Neg: keys[0], Pos: keys[1], Max: o.max, Follow: o.follow}
 		return nil
 	}
 	if trig, ok := triggerNames[name]; ok {
@@ -271,6 +298,8 @@ func (c *Config) set(name string, f []string) error {
 		dst, lo, hi = &c.Curve, 0.1, 10
 	case "press":
 		dst, lo, hi = &c.Press, 0.2, 4
+	case "game_deadzone":
+		dst, lo, hi = &c.GameDeadzone, 0, 90
 	default:
 		return fmt.Errorf("unknown setting %q", name)
 	}
@@ -286,28 +315,81 @@ func (c *Config) set(name string, f []string) error {
 }
 
 func parseTrigger(name string, f []string) (*Trigger, error) {
-	if f[0] != "throttle" {
-		keys, err := parseKeys(name, f, 1, "one key, like: left_trigger = space")
-		if err != nil {
-			return nil, err
-		}
-		return &Trigger{Key: keys[0]}, nil
+	throttle := f[0] == "throttle"
+	if throttle {
+		f = f[1:]
 	}
-	f = f[1:]
-	rate := float64(defaultRate)
-	if len(f) == 3 {
-		v, ok := strings.CutPrefix(f[2], "rate=")
-		r, err := strconv.ParseFloat(v, 64)
-		if !ok || err != nil || r <= 0 || r > 1000 {
-			return nil, fmt.Errorf("%s: want rate=<percent per second>, got %q", name, f[2])
-		}
-		rate, f = r, f[:2]
-	}
-	keys, err := parseKeys(name, f, 2, "throttle, an up key, a down key, and an optional rate, like: right_trigger = throttle rshift rctrl rate=10")
+	f, o, err := cutOptions(name, f, throttle)
 	if err != nil {
 		return nil, err
 	}
-	return &Trigger{Throttle: true, Up: keys[0], Down: keys[1], Rate: rate}, nil
+	if throttle {
+		keys, err := parseKeys(name, f, 2, throttleHint(name))
+		if err != nil {
+			return nil, err
+		}
+		return &Trigger{Throttle: true, Up: keys[0], Down: keys[1], Rate: o.rate, Max: o.max}, nil
+	}
+	keys, err := parseKeys(name, f, 1, "one key, and optional max=N and follow=N, like: "+name+" = space max=70")
+	if err != nil {
+		return nil, err
+	}
+	return &Trigger{Key: keys[0], Max: o.max, Follow: o.follow}, nil
+}
+
+func throttleHint(name string) string {
+	return "throttle, an up key, a down key, and optional rate=N and max=N, like: " + name + " = throttle rshift rctrl rate=10"
+}
+
+// axisOptions are the name=value words that can end an axis line.
+type axisOptions struct {
+	rate   float64 // throttle percent per second at a full press
+	max    float64 // output at a full press, 0..1; 0 when not given, which means 1
+	follow float64 // % of full travel per second; 0 when not given: instant
+}
+
+// cutOptions takes the name=value words off the end of an axis line:
+// max=N for any axis, rate=N for a throttle, follow=N for an axis that is not one.
+func cutOptions(name string, f []string, throttle bool) ([]string, axisOptions, error) {
+	o := axisOptions{rate: defaultRate}
+	seen := map[string]bool{}
+	for len(f) > 0 {
+		word := f[len(f)-1]
+		key, value, ok := strings.Cut(word, "=")
+		if !ok {
+			break
+		}
+		if seen[key] {
+			return nil, o, fmt.Errorf("%s: %s= is set twice", name, key)
+		}
+		seen[key] = true
+		n, err := strconv.ParseFloat(value, 64)
+		switch {
+		case key == "rate" && !throttle:
+			return nil, o, fmt.Errorf("%s: rate= works only with throttle", name)
+		case key == "rate":
+			if err != nil || n <= 0 || n > 1000 {
+				return nil, o, fmt.Errorf("%s: want rate=<percent per second>, got %q", name, word)
+			}
+			o.rate = n
+		case key == "follow" && throttle:
+			return nil, o, fmt.Errorf("%s: follow= works only on an axis that is not a throttle; a throttle moves at rate=", name)
+		case key == "follow":
+			if err != nil || n <= 0 || n > 10000 {
+				return nil, o, fmt.Errorf("%s: want follow=<percent of full travel per second>, got %q", name, word)
+			}
+			o.follow = n
+		case key == "max":
+			if err != nil || n <= 0 || n > 100 {
+				return nil, o, fmt.Errorf("%s: want max=<percent from 1 to 100>, got %q", name, word)
+			}
+			o.max = n / 100
+		default:
+			return nil, o, fmt.Errorf("%s: unknown option %q; an axis takes max=N and follow=N, a throttle max=N and rate=N", name, word)
+		}
+		f = f[:len(f)-1]
+	}
+	return f, o, nil
 }
 
 var errKeyCount = errors.New("wrong number of keys")

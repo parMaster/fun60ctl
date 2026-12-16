@@ -32,10 +32,10 @@ func TestParsePilotExample(t *testing.T) {
 			LeftX:  {Neg: key("a"), Pos: key("d")},
 			LeftY:  {Neg: key("s"), Pos: key("w")},
 			RightX: {Neg: key("q"), Pos: key("e")},
+			RightY: {Throttle: true, Pos: key("rshift"), Neg: key("rctrl"), Rate: 25},
 		},
 		Triggers: [triggerCount]*Trigger{
-			LeftTrigger:  {Key: key("space")},
-			RightTrigger: {Throttle: true, Up: key("rshift"), Down: key("rctrl"), Rate: 10},
+			LeftTrigger: {Key: key("space")},
 		},
 		Deadzone: 0.2, Full: 3.4, Curve: 1,
 	}
@@ -45,8 +45,8 @@ func TestParsePilotExample(t *testing.T) {
 		}
 	}
 	for i := range want.Triggers {
-		if *want.Triggers[i] != *cfg.Triggers[i] {
-			t.Errorf("trigger %d = %+v, want %+v", i, *cfg.Triggers[i], *want.Triggers[i])
+		if (want.Triggers[i] == nil) != (cfg.Triggers[i] == nil) || (want.Triggers[i] != nil && *want.Triggers[i] != *cfg.Triggers[i]) {
+			t.Errorf("trigger %d = %+v, want %+v", i, cfg.Triggers[i], want.Triggers[i])
 		}
 	}
 	if cfg.Deadzone != want.Deadzone || cfg.Full != want.Full || cfg.Curve != want.Curve {
@@ -240,5 +240,121 @@ func TestParseType(t *testing.T) {
 		if _, err := ParseConfig(strings.NewReader(in)); err == nil || !strings.Contains(err.Error(), "type must be xbox360 or ds4") {
 			t.Errorf("%q: error %v", in, err)
 		}
+	}
+}
+
+func TestParseStickThrottle(t *testing.T) {
+	cfg := parseOne(t, "right_y = throttle rshift rctrl rate=25\nleft_y = throttle w s\n")
+	up, _ := ParseKey("rshift")
+	down, _ := ParseKey("rctrl")
+	if p := cfg.Sticks[RightY]; p == nil || *p != (Pair{Throttle: true, Pos: up, Neg: down, Rate: 25}) {
+		t.Errorf("right_y = %+v", cfg.Sticks[RightY])
+	}
+	if p := cfg.Sticks[LeftY]; p == nil || !p.Throttle || p.Rate != defaultRate {
+		t.Errorf("left_y = %+v, want a throttle at the default rate", cfg.Sticks[LeftY])
+	}
+	for in, want := range map[string]string{
+		"right_y = throttle w":          "right_y: wrong number of keys",
+		"right_y = throttle w s rate=x": "right_y: want rate=",
+	} {
+		if _, err := ParseConfig(strings.NewReader(in)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: error %v, want %q", in, err, want)
+		}
+	}
+}
+
+func TestParseGameDeadzone(t *testing.T) {
+	cfgs, err := ParseConfig(strings.NewReader("game_deadzone = 26.5\nleft_x = a d\n[pad 2]\nleft_x = j l\ngame_deadzone = 0\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfgs[0].GameDeadzone != 26.5 || cfgs[1].GameDeadzone != 0 {
+		t.Errorf("game_deadzone = %g, %g, want 26.5, 0", cfgs[0].GameDeadzone, cfgs[1].GameDeadzone)
+	}
+	if _, err := ParseConfig(strings.NewReader("game_deadzone = 95\nleft_x = a d")); err == nil || !strings.Contains(err.Error(), "game_deadzone must be a number from 0 to 90") {
+		t.Errorf("95: error %v", err)
+	}
+}
+
+func TestParseMax(t *testing.T) {
+	cfg := parseOne(t, `
+left_x = a d max=60
+right_y = throttle rshift rctrl max=90 rate=33
+left_trigger = space max=70
+right_trigger = throttle w s rate=5
+`)
+	if p := cfg.Sticks[LeftX]; p.Max != 0.6 || p.Throttle {
+		t.Errorf("left_x = %+v, want max 0.6", p)
+	}
+	if p := cfg.Sticks[RightY]; p.Max != 0.9 || p.Rate != 33 || !p.Throttle {
+		t.Errorf("right_y = %+v, want a throttle, rate 33, max 0.9 (options in any order)", p)
+	}
+	if tr := cfg.Triggers[LeftTrigger]; tr.Max != 0.7 {
+		t.Errorf("left_trigger = %+v, want max 0.7", tr)
+	}
+	if tr := cfg.Triggers[RightTrigger]; tr.Max != 0 || tr.Rate != 5 {
+		t.Errorf("right_trigger = %+v, want no max, rate 5", tr)
+	}
+
+	for in, want := range map[string]string{
+		"left_x = a d max=0":                   "left_x: want max=<percent from 1 to 100>",
+		"left_x = a d max=120":                 "left_x: want max=<percent from 1 to 100>",
+		"left_x = a d max=x":                   "left_x: want max=",
+		"left_x = a d rate=10":                 "left_x: rate= works only with throttle",
+		"left_trigger = space rate=10":         "left_trigger: rate= works only with throttle",
+		"left_x = a d speed=10":                `left_x: unknown option "speed=10"`,
+		"left_x = a d max=50 max=60":           "left_x: max= is set twice",
+		"left_x = a max=60":                    "left_x: wrong number of keys",
+		"right_y = throttle w s rate=5 rate=6": "right_y: rate= is set twice",
+		"left_trigger = space max=50 extra":    "left_trigger: wrong number of keys",
+	} {
+		if _, err := ParseConfig(strings.NewReader(in)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: error %v, want %q", in, err, want)
+		}
+	}
+}
+
+func TestParseFollow(t *testing.T) {
+	cfg := parseOne(t, "left_x = a d follow=200 max=80\nleft_trigger = space follow=50\n")
+	if p := cfg.Sticks[LeftX]; p.Follow != 200 || p.Max != 0.8 {
+		t.Errorf("left_x = %+v, want follow 200, max 0.8", p)
+	}
+	if tr := cfg.Triggers[LeftTrigger]; tr.Follow != 50 {
+		t.Errorf("left_trigger = %+v, want follow 50", tr)
+	}
+	for in, want := range map[string]string{
+		"left_x = a d follow=0":                        "left_x: want follow=<percent of full travel per second>",
+		"left_x = a d follow=fast":                     "left_x: want follow=",
+		"right_y = throttle w s follow=100":            "right_y: follow= works only on an axis that is not a throttle",
+		"right_trigger = throttle w s rate=5 follow=9": "right_trigger: follow= works only on an axis that is not a throttle",
+	} {
+		if _, err := ParseConfig(strings.NewReader(in)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: error %v, want %q", in, err, want)
+		}
+	}
+}
+
+func TestParseMSFSExample(t *testing.T) {
+	f, err := os.Open("../../examples/msfs.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	cfgs, err := ParseConfig(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfgs) != 1 || cfgs[0].Type != DualShock4 {
+		t.Fatalf("pads = %d, type %d, want one DS4", len(cfgs), cfgs[0].Type)
+	}
+	c := cfgs[0]
+	if p := c.Sticks[LeftX]; p == nil || p.Max != 0.7 || p.Follow != 100 {
+		t.Errorf("left_x = %+v, want max 70%%, follow 100", p)
+	}
+	if p := c.Sticks[RightY]; p == nil || !p.Throttle || p.Rate != 60 {
+		t.Errorf("right_y = %+v, want a throttle at rate 60", p)
+	}
+	if c.Triggers[LeftTrigger] == nil || c.Curve != 4 {
+		t.Errorf("brakes %+v, curve %g", c.Triggers[LeftTrigger], c.Curve)
 	}
 }
