@@ -165,3 +165,41 @@ func TestParseRejectsWrongEcho(t *testing.T) {
 		t.Errorf("ParseLayer(nil): got %v, want ErrBadReply", err)
 	}
 }
+
+func TestStreamDepthMatchesVendorApp(t *testing.T) {
+	// Captured from the vendor app's simulation mode.
+	cases := map[bool][]byte{
+		true:  {0x1B, 0x01, 0, 0, 0, 0, 0, 0xE3},
+		false: {0x1B, 0x00, 0, 0, 0, 0, 0, 0xE4},
+	}
+	for on, want := range cases {
+		f := StreamDepth(on)
+		if string(f[:8]) != string(want) {
+			t.Errorf("on=%v: % X, want % X", on, f[:8], want)
+		}
+	}
+}
+
+func TestParseDepth(t *testing.T) {
+	report := make([]byte, 31) // a captured depth report: Q at 3.64 mm
+	copy(report, []byte{0x1B, 0x6C, 0x01, 0x08})
+	cases := []struct {
+		name string
+		in   []byte
+		want Depth
+		ok   bool
+	}{
+		{"without report ID", report, Depth{Key: 0x08, Travel: 364}, true},
+		{"with report ID", append([]byte{DepthReportID}, report...), Depth{Key: 0x08, Travel: 364}, true},
+		{"layer announcement", []byte{0x0F, 0x01, 0, 0}, Depth{}, false},
+		{"layer announcement with report ID", []byte{DepthReportID, 0x0F, 0x01, 0, 0}, Depth{}, false},
+		{"too short", []byte{DepthReportID, 0x1B, 0x6C}, Depth{}, false},
+		{"empty", nil, Depth{}, false},
+	}
+	for _, c := range cases {
+		got, ok := ParseDepth(c.in)
+		if got != c.want || ok != c.ok {
+			t.Errorf("%s: got %+v, %v; want %+v, %v", c.name, got, ok, c.want, c.ok)
+		}
+	}
+}

@@ -12,6 +12,7 @@ import (
 
 	hid "github.com/sstallion/go-hid"
 
+	"github.com/parMaster/fun60ctl/internal/pad"
 	"github.com/parMaster/fun60ctl/internal/proto"
 )
 
@@ -33,6 +34,8 @@ commands:
   light              show the active lighting (custom 1-5, or a built-in mode)
   light <1-5>        select that custom lighting layer
   light next         select the next custom lighting layer, wrapping 5 -> 1
+  keys               print each key's code and depth as you press it (cable only)
+  gamepad <config>   turn key depth into a virtual Xbox 360 pad (Windows, cable only)
 
 flags:
 `
@@ -65,16 +68,26 @@ func main() {
 
 func run(args []string) error {
 	counts := map[string]byte{"actuation": proto.LayerCount, "light": proto.CustomLightCount}
-	count, layered := counts[args0(args)]
-	validCmd := (len(args) == 1 && (args[0] == "info" || layered)) || (len(args) == 2 && layered)
+	cmd := args0(args)
+	count, layered := counts[cmd]
+	validCmd := (len(args) == 1 && (cmd == "info" || cmd == "keys" || layered)) ||
+		(len(args) == 2 && (layered || cmd == "gamepad"))
 	if !validCmd {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if len(args) == 2 {
+	if len(args) == 2 && layered {
 		if _, err := targetLayer(args[1], 0, count); err != nil {
 			return err
 		}
+	}
+	var cfg pad.Config
+	if cmd == "gamepad" {
+		c, err := loadConfig(args[1])
+		if err != nil {
+			return err
+		}
+		cfg = c
 	}
 	start := time.Now()
 	if err := hid.Init(); err != nil {
@@ -91,8 +104,12 @@ func run(args []string) error {
 	defer func() { debugf("total %v", time.Since(start).Round(time.Millisecond)) }()
 
 	switch {
-	case args[0] == "info":
+	case cmd == "info":
 		return cmdInfo(b)
+	case cmd == "keys":
+		return cmdKeys(b)
+	case cmd == "gamepad":
+		return cmdGamepad(b, cfg)
 	case args[0] == "light" && len(args) == 1:
 		return cmdGetLight(b)
 	case args[0] == "light":

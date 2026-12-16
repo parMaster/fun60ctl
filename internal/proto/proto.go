@@ -18,6 +18,7 @@ const (
 	OpSetLED     byte = 0x07
 	OpGetLED     byte = 0x87
 	OpFetchReply byte = 0xFC
+	OpDepth      byte = 0x1B // depth streaming: the on/off command and each pushed depth report
 )
 
 // LayerCount is how many actuation layers the board stores (0..3 on the wire).
@@ -63,6 +64,39 @@ func FetchReply() [ReportLen]byte {
 	var r [ReportLen]byte
 	r[0] = OpFetchReply
 	return r
+}
+
+// StreamDepth turns depth streaming on or off. While on, the board pushes a
+// depth report for every key that moves, until it gets "off". It keeps
+// streaming after the host goes away, so a client must always send "off".
+func StreamDepth(on bool) [ReportLen]byte {
+	if on {
+		return Frame(OpDepth, 1)
+	}
+	return Frame(OpDepth, 0)
+}
+
+// DepthReportID is the input report ID of depth reports. The board also uses
+// it for the layer announcement (0F <layer>).
+const DepthReportID = 5
+
+// Depth is one key's travel, from a depth report.
+type Depth struct {
+	Key    byte   // matrix code: column*6 + row
+	Travel uint16 // in 0.01 mm: 0 at rest, about 365 at the bottom
+}
+
+// ParseDepth decodes a depth report: 1B <travel lo> <travel hi> <key>. The
+// buffer may start with report ID 5. It returns false for any other report,
+// such as the 0F layer announcement.
+func ParseDepth(b []byte) (Depth, bool) {
+	if len(b) > 0 && b[0] == DepthReportID {
+		b = b[1:]
+	}
+	if len(b) < 4 || b[0] != OpDepth {
+		return Depth{}, false
+	}
+	return Depth{Key: b[3], Travel: uint16(b[1]) | uint16(b[2])<<8}, true
 }
 
 // LED holds the SET_LED / GET_LED params: mode, speed, brightness, options,
