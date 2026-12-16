@@ -24,8 +24,8 @@ jobs:
           GOOS: darwin
         run: |
           mkdir dist
-          GOARCH=arm64 CC="clang -arch arm64" go build -trimpath -o dist/fun60ctl-darwin-arm64 .
-          GOARCH=amd64 CC="clang -arch x86_64" go build -trimpath -o dist/fun60ctl-darwin-amd64 .
+          GOARCH=arm64 CC="clang -arch arm64" go build -trimpath -ldflags "-X main.version=$GITHUB_REF_NAME" -o dist/fun60ctl-darwin-arm64 .
+          GOARCH=amd64 CC="clang -arch x86_64" go build -trimpath -ldflags "-X main.version=$GITHUB_REF_NAME" -o dist/fun60ctl-darwin-amd64 .
           file dist/*
 
       - uses: actions/upload-artifact@v7
@@ -51,7 +51,7 @@ jobs:
           GOARCH: amd64
         run: |
           mkdir dist
-          go build -trimpath -o dist/fun60ctl-windows-amd64.exe .
+          go build -trimpath -ldflags "-X main.version=$GITHUB_REF_NAME" -o dist/fun60ctl-windows-amd64.exe .
 
       - uses: actions/upload-artifact@v7
         with:

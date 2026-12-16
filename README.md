@@ -85,7 +85,7 @@ Use the full path to the `.exe`. Shortcuts for `light <1-5>` work the same way.
 ## Analog keys as a gamepad (Windows)
 
 `fun60ctl gamepad <config>` reads how deep each key is pressed and feeds a virtual Xbox 360 pad.
-Games see the pad like a real one, with analog sticks and triggers.
+Games see the pad like a real one, with analog sticks, triggers and every button.
 It works over the USB cable only, because the board streams key depth only there.
 
 1. Install the [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver once. It's the driver that provides the virtual pad.
@@ -102,6 +102,9 @@ The example is for a flight sim, flown like a sidestick:
 | right Shift / right Ctrl | throttle up / down | right trigger |
 | Space | brakes | left trigger |
 
+The example also lists every other pad control, commented out: the right stick's Y axis, the other trigger forms, the buttons and the D-pad.
+Uncomment the ones you need and pick your keys.
+
 ```
 left_x  = a d          # a key pair is one axis: negative key, positive key
 left_y  = s w
@@ -114,11 +117,41 @@ curve    = 1.0         # output = input^curve
 ```
 
 - Outputs: `left_x`, `left_y`, `right_x`, `right_y` take two keys. `left_trigger`, `right_trigger` take one key, or `throttle <up> <down> [rate=N]`. Unmapped outputs stay at zero.
+- Buttons take one key: `button_a`, `button_b`, `button_x`, `button_y`, `button_lb`, `button_rb`, `button_back`, `button_start`, `button_guide`, `button_lstick`, `button_rstick` (stick clicks), and `dpad_up`, `dpad_down`, `dpad_left`, `dpad_right`. A button goes down when the key passes `press` mm (default 1.0), and lets go 0.1 mm above that, so it doesn't flicker at the edge.
 - A throttle holds its value. A light press moves it slowly, a full press at `rate` percent per second. It starts at 0.
 - Keys are names (`a`, `space`, `rshift`) or codes (`0x29`). Run `fun60ctl keys` and press a key to see its code and name. Names for keys other than Tab, Q W E R T Y, A S D F, Space, left Alt, right Shift and right Ctrl are inferred from the key matrix, so check them with `keys` before you rely on them.
 - The keys still type while the pad runs. In the game, unbind them from their keyboard actions and bind only the pad axes. Shift and Ctrl are modifiers, so Shift+A reaches the game while you hold the throttle key.
 
 Use one config per game, for example `ksp.conf` and `msfs.conf`.
+
+### More than one pad
+
+One pad has 4 stick axes and 2 triggers. When a game needs more axes, one config can drive up to 4 pads, each under a `[pad N]` header:
+
+```
+curve = 1.0            # above the first header: shared by every pad
+
+[pad 1]                # rotation
+left_y  = s w          # pitch
+left_x  = a d          # yaw
+right_x = q e          # roll
+
+[pad 2]                # translation
+type    = ds4          # a DualShock 4, so games can tell it from pad 1
+left_x  = j l
+left_y  = k i
+right_y = h y
+curve   = 1.6          # pad 2 only
+```
+
+- Lines above the first header map pad 1, so a config without headers is one pad, as before.
+- Settings above the first header are where every pad starts. A setting under a header changes that pad only.
+- Pads are numbered from 1 with no gaps, and each pad maps at least one control. The limit is 4, because Windows has 4 controller slots, and real pads take slots too.
+- A key can drive controls on several pads.
+- The game sees separate controllers, plugged in in order.
+- `type` picks the kind of pad: `xbox360` (the default) or `ds4`, a DualShock 4. Both take the same controls, named in Xbox terms: on a DS4, `button_a` is cross, `button_lb` is L1, `button_back` is Share, `button_start` is Options, `button_guide` is PS.
+- Some games tell joysticks apart only by name, and every Xbox 360 pad is named "Controller (XBOX 360 For Windows)", so two of them look like one pad. Kerbal Space Program is one of these games. There, make the second pad `type = ds4`; games name it "Wireless Controller".
+- [`examples/ksp.conf`](examples/ksp.conf) is this layout for KSP: pad 1 turns the craft, pad 2 moves it for docking. Start fun60ctl before KSP, so KSP finds both pads.
 
 If a Steam game moves in full steps, as if the keys were pressed instead of the axes:
 

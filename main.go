@@ -35,7 +35,7 @@ commands:
   light <1-5>        select that custom lighting layer
   light next         select the next custom lighting layer, wrapping 5 -> 1
   keys               print each key's code and depth as you press it (cable only)
-  gamepad <config>   turn key depth into a virtual Xbox 360 pad (Windows, cable only)
+  gamepad <config>   turn key depth into virtual Xbox 360 or DS4 pads (Windows, cable only)
 
 flags:
 `
@@ -52,14 +52,20 @@ var (
 	flagDongle  = flag.Bool("dongle", false, "use the 2.4 GHz dongle even when a cable is connected")
 	flagForce   = flag.Bool("force", false, "switch layers or lighting even if the dev_id is not a known FUN60 Pro")
 	flagVerbose = flag.Bool("v", false, "print HID interfaces, raw reports and timings")
+	flagVersion = flag.Bool("version", false, "print the version and exit")
 )
 
 func main() {
 	flag.Usage = func() {
+		fmt.Fprintf(os.Stderr, "fun60ctl %s\n\n", buildVersion())
 		fmt.Fprint(os.Stderr, usageMessage)
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	if *flagVersion {
+		fmt.Println("fun60ctl", buildVersion())
+		return
+	}
 	if err := run(flag.Args()); err != nil {
 		fmt.Fprintln(os.Stderr, "fun60ctl:", err)
 		os.Exit(1)
@@ -76,12 +82,17 @@ func run(args []string) error {
 		flag.Usage()
 		os.Exit(2)
 	}
+	// Long-running commands say which build is running. The others print only
+	// their answer, so scripts can read it.
+	if cmd == "gamepad" || cmd == "keys" {
+		fmt.Println("fun60ctl", buildVersion())
+	}
 	if len(args) == 2 && layered {
 		if _, err := targetLayer(args[1], 0, count); err != nil {
 			return err
 		}
 	}
-	var cfg pad.Config
+	var cfg []pad.Config
 	if cmd == "gamepad" {
 		c, err := loadConfig(args[1])
 		if err != nil {

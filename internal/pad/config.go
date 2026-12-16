@@ -25,6 +25,33 @@ const (
 	triggerCount
 )
 
+// Buttons of an Xbox 360 pad, as XUSB_BUTTON bits: the Buttons word of the report.
+const (
+	DpadUp      uint16 = 0x0001
+	DpadDown    uint16 = 0x0002
+	DpadLeft    uint16 = 0x0004
+	DpadRight   uint16 = 0x0008
+	Start       uint16 = 0x0010
+	Back        uint16 = 0x0020
+	LeftStick   uint16 = 0x0040 // left stick click
+	RightStick  uint16 = 0x0080 // right stick click
+	LeftBumper  uint16 = 0x0100
+	RightBumper uint16 = 0x0200
+	Guide       uint16 = 0x0400
+	ButtonA     uint16 = 0x1000
+	ButtonB     uint16 = 0x2000
+	ButtonX     uint16 = 0x4000
+	ButtonY     uint16 = 0x8000
+)
+
+var buttonNames = map[string]uint16{
+	"button_a": ButtonA, "button_b": ButtonB, "button_x": ButtonX, "button_y": ButtonY,
+	"button_lb": LeftBumper, "button_rb": RightBumper,
+	"button_back": Back, "button_start": Start, "button_guide": Guide,
+	"button_lstick": LeftStick, "button_rstick": RightStick,
+	"dpad_up": DpadUp, "dpad_down": DpadDown, "dpad_left": DpadLeft, "dpad_right": DpadRight,
+}
+
 var stickNames = map[string]int{"left_x": LeftX, "left_y": LeftY, "right_x": RightX, "right_y": RightY}
 
 var triggerNames = map[string]int{"left_trigger": LeftTrigger, "right_trigger": RightTrigger}
@@ -41,55 +68,163 @@ type Trigger struct {
 	Rate     float64
 }
 
-// Config maps keys to pad outputs. A nil entry stays at zero.
+// Config maps keys to pad outputs. A nil entry stays at zero, and a button
+// missing from Buttons stays up.
 type Config struct {
 	Sticks   [stickCount]*Pair
 	Triggers [triggerCount]*Trigger
-	Deadzone float64 // mm of travel ignored at the top
-	Full     float64 // mm where the output reaches 100%
-	Curve    float64 // output = input^Curve
+	Buttons  map[uint16]byte // button bit -> key
+	Deadzone float64         // mm of travel ignored at the top
+	Full     float64         // mm where the output reaches 100%
+	Curve    float64         // output = input^Curve
+	Press    float64         // mm where a button goes down
+	Type     Type            // the kind of pad games see
 }
+
+// Type is the kind of pad games see. Every type takes the same controls,
+// named in Xbox 360 terms; a DualShock 4 gets them at the same places
+// (button_a is cross, button_lb is L1, button_guide is PS, and so on).
+type Type int
+
+const (
+	// Xbox360 is named "Controller (XBOX 360 For Windows)" in games.
+	Xbox360 Type = iota
+	// DualShock4 is named "Wireless Controller" in games. Some games, like
+	// Kerbal Space Program, tell joysticks apart only by name, so a second
+	// pad there must be of another type than the first.
+	DualShock4
+)
+
+var typeNames = map[string]Type{"xbox360": Xbox360, "ds4": DualShock4}
 
 const defaultRate = 10
 
-// ParseConfig reads a gamepad config: one "name = value" per line, # starts a comment.
+// MaxPads is how many pads one config can drive: XInput has 4 controller slots.
+const MaxPads = 4
+
+// section is the part of a config that belongs to one pad.
+type section struct {
+	cfg  Config
+	seen map[string]bool
+	line int // line of the [pad N] header, 0 for the lines above any header
+}
+
+func newSection(base Config, line int) *section {
+	cfg := Config{Buttons: map[uint16]byte{}, Deadzone: base.Deadzone, Full: base.Full, Curve: base.Curve, Press: base.Press, Type: base.Type}
+	return &section{cfg: cfg, seen: map[string]bool{}, line: line}
+}
+
+// empty reports whether the config maps no control at all.
+func (c *Config) empty() bool {
+	for _, s := range c.Sticks {
+		if s != nil {
+			return false
+		}
+	}
+	for _, t := range c.Triggers {
+		if t != nil {
+			return false
+		}
+	}
+	return len(c.Buttons) == 0
+}
+
+// ParseConfig reads a gamepad config and returns one Config per pad, pad 1
+// first. One "name = value" per line, # starts a comment.
 //
 //	left_x = a d                                   negative key, positive key
 //	left_trigger = space                           depth sets the trigger
 //	right_trigger = throttle rshift rctrl rate=10  up key, down key, % per second
+//	button_a = enter                               one key
 //	deadzone = 0.2                                 mm
 //	full = 3.4                                     mm
 //	curve = 1.0
-func ParseConfig(r io.Reader) (Config, error) {
-	cfg := Config{Deadzone: 0.2, Full: 3.4, Curve: 1}
-	seen := map[string]bool{}
+//	press = 1.0                                    mm
+//	type = ds4                                     xbox360 (default) or ds4
+//
+// A "[pad N]" header, N from 1 to MaxPads, starts the controls of pad N.
+// Lines above the first header map pad 1, and their settings are the starting
+// point of every pad. A setting under a header changes that pad only.
+func ParseConfig(r io.Reader) ([]Config, error) {
+	top := newSection(Config{Deadzone: 0.2, Full: 3.4, Curve: 1, Press: 1}, 0)
+	pads := map[int]*section{1: top}
+	cur := top
 	sc := bufio.NewScanner(r)
 	for n := 1; sc.Scan(); n++ {
 		line, _, _ := strings.Cut(sc.Text(), "#")
-		if strings.TrimSpace(line) == "" {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "[") {
+			p, err := parseHeader(line)
+			if err != nil {
+				return nil, fmt.Errorf("line %d: %w", n, err)
+			}
+			if s := pads[p]; s != nil && (s != top || !top.cfg.empty()) {
+				if s == top {
+					return nil, fmt.Errorf("line %d: [pad 1] after pad 1's controls: the lines above the first header already map pad 1", n)
+				}
+				return nil, fmt.Errorf("line %d: [pad %d] appears twice, first on line %d", n, p, s.line)
+			}
+			cur = newSection(top.cfg, n)
+			pads[p] = cur
 			continue
 		}
 		name, value, ok := strings.Cut(line, "=")
 		name = strings.ToLower(strings.TrimSpace(name))
 		fields := strings.Fields(value)
 		if !ok || name == "" || len(fields) == 0 {
-			return Config{}, fmt.Errorf("line %d: want name = value, got %q", n, sc.Text())
+			return nil, fmt.Errorf("line %d: want name = value, got %q", n, sc.Text())
 		}
-		if seen[name] {
-			return Config{}, fmt.Errorf("line %d: %s is set twice", n, name)
+		if cur.seen[name] {
+			return nil, fmt.Errorf("line %d: %s is set twice", n, name)
 		}
-		seen[name] = true
-		if err := cfg.set(name, fields); err != nil {
-			return Config{}, fmt.Errorf("line %d: %w", n, err)
+		cur.seen[name] = true
+		if err := cur.cfg.set(name, fields); err != nil {
+			return nil, fmt.Errorf("line %d: %w", n, err)
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return Config{}, err
+		return nil, err
 	}
-	if cfg.Full <= cfg.Deadzone {
-		return Config{}, fmt.Errorf("full (%g mm) must be deeper than deadzone (%g mm)", cfg.Full, cfg.Deadzone)
+
+	last := 1
+	for p := range pads {
+		last = max(last, p)
 	}
-	return cfg, nil
+	cfgs := make([]Config, last)
+	for p := 1; p <= last; p++ {
+		s := pads[p]
+		where := ""
+		if last > 1 {
+			where = fmt.Sprintf("pad %d: ", p)
+		}
+		switch {
+		case s == nil:
+			return nil, fmt.Errorf("pad %d has no [pad %d] section; pads are numbered from 1 with no gaps", p, p)
+		case s.cfg.Full <= s.cfg.Deadzone:
+			return nil, fmt.Errorf("%sfull (%g mm) must be deeper than deadzone (%g mm)", where, s.cfg.Full, s.cfg.Deadzone)
+		case s.cfg.empty():
+			return nil, fmt.Errorf("%sno controls mapped; a pad needs at least one stick axis, trigger or button", where)
+		}
+		cfgs[p-1] = s.cfg
+	}
+	return cfgs, nil
+}
+
+// parseHeader reads "[pad N]" and returns N.
+func parseHeader(line string) (int, error) {
+	inner, ok := strings.CutSuffix(line[1:], "]")
+	num, isPad := strings.CutPrefix(strings.ToLower(strings.TrimSpace(inner)), "pad")
+	p, err := strconv.Atoi(strings.TrimSpace(num))
+	if !ok || !isPad || err != nil {
+		return 0, fmt.Errorf("want a section header like [pad 2], got %q", line)
+	}
+	if p < 1 || p > MaxPads {
+		return 0, fmt.Errorf("[pad %d]: pads go from 1 to %d, because Windows has %d controller slots", p, MaxPads, MaxPads)
+	}
+	return p, nil
 }
 
 func (c *Config) set(name string, f []string) error {
@@ -109,6 +244,22 @@ func (c *Config) set(name string, f []string) error {
 		c.Triggers[trig] = t
 		return nil
 	}
+	if bit, ok := buttonNames[name]; ok {
+		keys, err := parseKeys(name, f, 1, "one key, like: button_a = enter")
+		if err != nil {
+			return err
+		}
+		c.Buttons[bit] = keys[0]
+		return nil
+	}
+	if name == "type" {
+		t, ok := typeNames[strings.ToLower(f[0])]
+		if !ok || len(f) != 1 {
+			return fmt.Errorf("type must be xbox360 or ds4, got %q", strings.Join(f, " "))
+		}
+		c.Type = t
+		return nil
+	}
 	var dst *float64
 	var lo, hi float64
 	switch name {
@@ -118,6 +269,8 @@ func (c *Config) set(name string, f []string) error {
 		dst, lo, hi = &c.Full, 0.1, 4
 	case "curve":
 		dst, lo, hi = &c.Curve, 0.1, 10
+	case "press":
+		dst, lo, hi = &c.Press, 0.2, 4
 	default:
 		return fmt.Errorf("unknown setting %q", name)
 	}

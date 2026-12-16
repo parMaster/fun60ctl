@@ -6,7 +6,7 @@ package vigem
 type Pad struct{}
 
 // Open returns ErrUnsupported outside Windows.
-func Open() (*Pad, error) { return nil, ErrUnsupported }
+func Open(Kind) (*Pad, error) { return nil, ErrUnsupported }
 
 // Update does nothing outside Windows.
 func (*Pad) Update(Report) error { return ErrUnsupported }

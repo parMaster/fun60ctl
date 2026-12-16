@@ -10,51 +10,91 @@ import (
 	"github.com/parMaster/fun60ctl/internal/vigem"
 )
 
-func loadConfig(path string) (pad.Config, error) {
+func loadConfig(path string) ([]pad.Config, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return pad.Config{}, err
+		return nil, err
 	}
 	defer func() { _ = f.Close() }()
-	cfg, err := pad.ParseConfig(f)
+	cfgs, err := pad.ParseConfig(f)
 	if err != nil {
-		return pad.Config{}, fmt.Errorf("%s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return cfg, nil
+	return cfgs, nil
 }
 
-// cmdGamepad feeds key depth into a virtual Xbox 360 pad until Ctrl+C.
-// The pad is plugged in first, so a missing driver fails before the keyboard
-// is touched. On exit, streaming stops first, then the pad is unplugged.
-func cmdGamepad(b board, cfg pad.Config) error {
+// virtualPad is one plugged-in pad, its mapper and the last state sent to it.
+type virtualPad struct {
+	dev  *vigem.Pad
+	m    *pad.Mapper
+	sent *pad.Output // nil until the first report
+}
+
+// padKinds maps a config's pad type to the pad ViGEm plugs in, and padNames
+// names it for the user.
+var (
+	padKinds = map[pad.Type]vigem.Kind{pad.Xbox360: vigem.Xbox360, pad.DualShock4: vigem.DualShock4}
+	padNames = map[pad.Type]string{pad.Xbox360: "Xbox 360", pad.DualShock4: "DualShock 4"}
+)
+
+// cmdGamepad feeds key depth into virtual pads, one per config, until
+// Ctrl+C. The pads are plugged in first, in order, so a missing driver fails
+// before the keyboard is touched. On exit, streaming stops first, then the
+// pads are unplugged.
+func cmdGamepad(b board, cfgs []pad.Config) error {
 	if b.isDongle() {
 		return errNeedCable
 	}
-	p, err := vigem.Open()
-	if err != nil {
-		return err
-	}
+	pads := make([]*virtualPad, 0, len(cfgs))
 	defer func() {
-		if err := p.Close(); err != nil {
-			fmt.Fprintln(os.Stderr, "fun60ctl: unplug the virtual pad:", err)
+		for i, p := range pads {
+			if err := p.dev.Close(); err != nil {
+				fmt.Fprintf(os.Stderr, "fun60ctl: unplug virtual pad %d: %v\n", i+1, err)
+			}
 		}
 	}()
-
-	m := pad.NewMapper(cfg)
-	var sent pad.Output
-	first := true
-	fmt.Println("virtual Xbox 360 pad is on; press Ctrl+C to stop")
-	return streamDepth(b, m.Set, func(dt time.Duration) error {
-		out := m.Update(dt)
-		if out == sent && !first {
-			return nil
+	for i, cfg := range cfgs {
+		dev, err := vigem.Open(padKinds[cfg.Type])
+		if err != nil {
+			if i > 0 {
+				return fmt.Errorf("pad %d: %w", i+1, err)
+			}
+			return err
 		}
-		sent, first = out, false
-		debugf("pad %+v", out)
-		return p.Update(vigem.Report{
-			LeftTrigger: out.LeftTrigger, RightTrigger: out.RightTrigger,
-			LX: out.LX, LY: out.LY, RX: out.RX, RY: out.RY,
-		})
+		pads = append(pads, &virtualPad{dev: dev, m: pad.NewMapper(cfg)})
+	}
+
+	if len(pads) == 1 {
+		fmt.Printf("virtual %s pad is on; press Ctrl+C to stop\n", padNames[cfgs[0].Type])
+	} else {
+		for i, cfg := range cfgs {
+			fmt.Printf("pad %d: virtual %s pad is on\n", i+1, padNames[cfg.Type])
+		}
+		fmt.Println("press Ctrl+C to stop")
+	}
+	set := func(d proto.Depth) {
+		for _, p := range pads {
+			p.m.Set(d)
+		}
+	}
+	return streamDepth(b, set, func(dt time.Duration) error {
+		for i, p := range pads {
+			out := p.m.Update(dt)
+			if p.sent != nil && out == *p.sent {
+				continue
+			}
+			p.sent = &out
+			debugf("pad %d %+v", i+1, out)
+			err := p.dev.Update(vigem.Report{
+				Buttons:     out.Buttons,
+				LeftTrigger: out.LeftTrigger, RightTrigger: out.RightTrigger,
+				LX: out.LX, LY: out.LY, RX: out.RX, RY: out.RY,
+			})
+			if err != nil {
+				return fmt.Errorf("pad %d: %w", i+1, err)
+			}
+		}
+		return nil
 	})
 }
 

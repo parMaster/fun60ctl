@@ -7,8 +7,10 @@ import (
 	"github.com/parMaster/fun60ctl/internal/proto"
 )
 
-// Output is one Xbox 360 pad state: triggers 0..255, sticks -32767..32767.
+// Output is one Xbox 360 pad state: buttons as XUSB_BUTTON bits, triggers
+// 0..255, sticks -32767..32767.
 type Output struct {
+	Buttons                   uint16
 	LeftTrigger, RightTrigger uint8
 	LX, LY, RX, RY            int16
 }
@@ -19,7 +21,12 @@ type Mapper struct {
 	cfg      Config
 	travel   map[byte]uint16
 	throttle [triggerCount]float64 // 0..1
+	buttons  uint16                // buttons down
 }
+
+// releaseGap is how far above the press point a button lets go, in mm, so a
+// key held right at the press point doesn't make the button chatter.
+const releaseGap = 0.1
 
 // NewMapper starts with every key up and every throttle at 0.
 func NewMapper(cfg Config) *Mapper {
@@ -52,7 +59,17 @@ func (m *Mapper) Update(dt time.Duration) Output {
 			trig[i] = uint8(math.Round(m.level(t.Key) * math.MaxUint8))
 		}
 	}
+	for bit, key := range m.cfg.Buttons {
+		mm := float64(m.travel[key]) / 100
+		switch {
+		case mm >= m.cfg.Press:
+			m.buttons |= bit
+		case mm < m.cfg.Press-releaseGap:
+			m.buttons &^= bit
+		}
+	}
 	return Output{
+		Buttons:     m.buttons,
 		LeftTrigger: trig[LeftTrigger], RightTrigger: trig[RightTrigger],
 		LX: sticks[LeftX], LY: sticks[LeftY], RX: sticks[RightX], RY: sticks[RightY],
 	}

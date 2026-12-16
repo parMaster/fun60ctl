@@ -95,3 +95,32 @@ func TestThrottle(t *testing.T) {
 		t.Errorf("after a long press on up = %d, want 255 (stops at 100%%)", got)
 	}
 }
+
+func TestButton(t *testing.T) {
+	m := NewMapper(Config{Buttons: map[uint16]byte{ButtonA: 6, DpadUp: 7, ButtonB: 7}, Press: 1})
+	cases := []struct {
+		name   string
+		travel uint16 // key 6, 0.01 mm
+		want   bool
+	}{
+		{"at rest", 0, false},
+		{"short of the press point", 99, false},
+		{"at the press point", 100, true},
+		{"back up a little: still down", 91, true},
+		{"back up past the gap", 89, false},
+		{"near the press point again: still up", 95, false},
+		{"full press", 365, true},
+		{"released", 0, false},
+	}
+	for _, c := range cases {
+		m.Set(proto.Depth{Key: 6, Travel: c.travel})
+		if got := m.Update(0).Buttons&ButtonA != 0; got != c.want {
+			t.Errorf("%s: A down = %v, want %v", c.name, got, c.want)
+		}
+	}
+
+	m.Set(proto.Depth{Key: 7, Travel: 200}) // one key, two buttons
+	if got := m.Update(0).Buttons; got != DpadUp|ButtonB {
+		t.Errorf("buttons = 0x%04X, want 0x%04X", got, DpadUp|ButtonB)
+	}
+}

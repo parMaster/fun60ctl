@@ -16,15 +16,17 @@ var busGUID = windows.GUID{
 // maxSerial bounds the search for a free pad slot on the bus.
 const maxSerial = 64
 
-// Pad is a virtual Xbox 360 pad plugged into ViGEmBus.
+// Pad is a virtual pad plugged into ViGEmBus.
 type Pad struct {
 	bus    windows.Handle
 	serial uint32
+	kind   Kind
 }
 
-// Open finds ViGEmBus, plugs in a pad, and waits until it takes reports.
+// Open finds ViGEmBus, plugs in a pad of the given kind, and waits until it
+// takes reports.
 // The driver unplugs the pad by itself if the process dies without Close.
-func Open() (*Pad, error) {
+func Open(k Kind) (*Pad, error) {
 	paths, err := windows.CM_Get_Device_Interface_List("", &busGUID, windows.CM_GET_DEVICE_INTERFACE_LIST_PRESENT)
 	if err != nil {
 		return nil, fmt.Errorf("%w (%w)", ErrNoBus, err)
@@ -42,7 +44,7 @@ func Open() (*Pad, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open ViGEmBus: %w", err)
 	}
-	p := &Pad{bus: bus}
+	p := &Pad{bus: bus, kind: k}
 	if err := p.ioctl(ioctlCheckVersion, sizeSerial(commonVersion)); err != nil {
 		_ = windows.CloseHandle(bus)
 		return nil, fmt.Errorf("ViGEmBus rejected protocol version %d; update the driver: %w", commonVersion, err)
@@ -59,7 +61,7 @@ func Open() (*Pad, error) {
 func (p *Pad) plugIn() error {
 	var lastErr error
 	for serial := uint32(1); serial <= maxSerial; serial++ {
-		if err := p.ioctl(ioctlPluginTarget, pluginTarget(serial)); err != nil {
+		if err := p.ioctl(ioctlPluginTarget, pluginTarget(serial, p.kind)); err != nil {
 			lastErr = err
 			continue
 		}
@@ -77,7 +79,7 @@ func (p *Pad) plugIn() error {
 
 // Update sends a new pad state.
 func (p *Pad) Update(r Report) error {
-	if err := p.ioctl(ioctlXUSBSubmit, xusbSubmit(p.serial, r)); err != nil {
+	if err := p.ioctl(submit(p.kind, p.serial, r)); err != nil {
 		return fmt.Errorf("update the virtual pad: %w", err)
 	}
 	return nil
