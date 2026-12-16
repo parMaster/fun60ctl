@@ -3,6 +3,7 @@
 Switch the actuation layer (the 4 sets of magnetic-switch settings) on a MonsGeek FUN60 Pro from the command line.
 The stock firmware dropped the Fn+F/G/H/J shortcut, so this does the same switch over the cable in about 160 ms, or over the 2.4 GHz dongle in about 250 ms.
 It can also bring back your custom lighting layers after Fn+Enter has switched the board to the built-in lighting modes.
+On Windows, it can turn how deep you press keys into a virtual Xbox 360 pad, for analog stick, rudder, throttle and brakes in a flight sim.
 A hotkey tool like Karabiner or PowerToys can call it.
 
 It talks to the stock firmware. Nothing gets flashed.
@@ -17,6 +18,8 @@ fun60ctl actuation next     # switch to the next layer, wrapping 4 -> 1
 fun60ctl light              # print the active lighting: "custom 1-5" or "built-in mode N"
 fun60ctl light <1-5>        # select that custom lighting layer
 fun60ctl light next         # select the next custom layer, wrapping 5 -> 1; from a built-in mode, custom 1
+fun60ctl keys               # print each key's code, name and depth as you press it (cable only)
+fun60ctl gamepad <config>   # key depth as a virtual Xbox 360 pad (Windows, cable only)
 ```
 
 Flags: `-v` prints HID interfaces, raw reports and timings. `-dongle` forces the 2.4 GHz dongle. `-force` skips the FUN60 Pro `dev_id` check.
@@ -79,6 +82,44 @@ Open Keyboard Manager → Remap a shortcut, and add one row per layer:
 Set "Visibility of app's window" to Hidden, or a console window flashes on every switch.
 Use the full path to the `.exe`. Shortcuts for `light <1-5>` work the same way.
 
+## Analog keys as a gamepad (Windows)
+
+`fun60ctl gamepad <config>` reads how deep each key is pressed and feeds a virtual Xbox 360 pad.
+Games see the pad like a real one, with analog sticks and triggers.
+It works over the USB cable only, because the board streams key depth only there.
+
+1. Install the [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver once. It's the driver that provides the virtual pad.
+2. Write a config, or start from [`examples/pilot.conf`](examples/pilot.conf).
+3. Run `fun60ctl gamepad pilot.conf` and leave it running. Ctrl+C or closing the window stops it.
+
+The example is for a flight sim, flown like a sidestick:
+
+| Keys | Airplane | Pad output |
+|---|---|---|
+| A / D | roll | left stick X |
+| W / S | pitch (W = nose down) | left stick Y |
+| Q / E | rudder | right stick X |
+| right Shift / right Ctrl | throttle up / down | right trigger |
+| Space | brakes | left trigger |
+
+```
+left_x  = a d          # a key pair is one axis: negative key, positive key
+left_y  = s w
+right_x = q e
+left_trigger  = space                          # press depth sets the trigger
+right_trigger = throttle rshift rctrl rate=10  # up key, down key, % per second at a full press
+deadzone = 0.2         # mm of travel ignored at the top
+full     = 3.4         # mm where an output reaches 100%
+curve    = 1.0         # output = input^curve
+```
+
+- Outputs: `left_x`, `left_y`, `right_x`, `right_y` take two keys. `left_trigger`, `right_trigger` take one key, or `throttle <up> <down> [rate=N]`. Unmapped outputs stay at zero.
+- A throttle holds its value. A light press moves it slowly, a full press at `rate` percent per second. It starts at 0.
+- Keys are names (`a`, `space`, `rshift`) or codes (`0x29`). Run `fun60ctl keys` and press a key to see its code and name. Names for keys other than Q W E R T Y, A S D F and Space are inferred from the key matrix, so check them with `keys` before you rely on them.
+- The keys still type while the pad runs. In the game, unbind them from their keyboard actions and bind only the pad axes. Shift and Ctrl are modifiers, so Shift+A reaches the game while you hold the throttle key.
+
+Use one config per game, for example `ksp.conf` and `msfs.conf`.
+
 ## Build from source
 
 macOS (go-hid bundles hidapi, so nothing else is needed):
@@ -134,6 +175,25 @@ dongle:  cmd → 50 ms → FC → 20 ms → GET_REPORT = reply, or zeros → rep
 - Mode `0x0D` shows a custom layer, and the high nibble of options is the layer, 0-based. Other modes are built-in effects.
 - In a built-in mode, the reply shows that mode's speed, options and color.
 - `light <n>` reads the params, sets the mode to `0D` and the layer nibble to `n−1`, and writes the rest back unchanged. A custom layer keeps its own look, even when the other bytes came from a built-in mode. Over the dongle, the write gets no reply, so `fun60ctl` confirms it the same way as an actuation switch.
+
+### Key depth
+
+`1B 01` turns depth streaming on, `1B 00` turns it off. Both are normal feature-report frames on the vendor interface.
+While it's on, the board pushes input report ID 5 on interface 1 every time a key moves about 0.1 mm. Chrome showed that interface with a consumer control collection (page `0x0C`, usage 1) and a vendor one (page `0xFFFF`, usage 1). `fun60ctl` listens on both, and `-v` shows which one delivers:
+
+```
+[05] 1B <depth lo> <depth hi> <key> 00 …
+```
+
+- Depth is in 0.01 mm: 0 at rest, about 3.65 mm at the bottom. A release ends with a report of 0.
+- The key is its matrix position, `column × 6 + row`, with row 1 the number row. Q is `0x08`, Space `0x29`.
+- Several keys stream at once, with their reports interleaved. Nothing arrives while keys are still.
+- Typing keeps working while streaming is on.
+- The board keeps streaming after the host goes away, until it gets `1B 00`. `keys` and `gamepad` send `1B 00` before `1B 01` on start, and `1B 00` on exit.
+- Report ID 5 also carries the layer announcement `0F <layer>`, so only reports starting with `1B` are depth.
+- The vendor web app's "simulation" mode uses this stream. It's offered over the cable only.
+
+The virtual pad comes from the ViGEmBus driver. `fun60ctl` talks to it directly with `DeviceIoControl`, the same IOCTLs [ViGEmClient](https://github.com/nefarius/ViGEmClient) uses, so no DLL is needed.
 
 ## Hardware results
 

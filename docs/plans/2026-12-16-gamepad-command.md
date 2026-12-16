@@ -80,9 +80,9 @@ The first layout, from the user, as a pilot sees it:
 
 - [ ] `fun60ctl keys` prints code, name and depth when a key goes down, over the cable on Windows — proof: Q shows `0x08 q`, Space `0x29 space`, and the user reads off right Shift and right Ctrl.
 - [ ] The key name table matches the board for the keys in the first layout — proof: `keys` shows the expected name for A, D, W, S, Q, E, right Shift, right Ctrl and Space. Any wrong guess is fixed in the table.
-- [ ] Depth reports parse with and without the leading report ID, and a `0F` layer report is skipped — proof: a unit test with bytes from the capture (`1b 6c 01 08` → Q, 3.64 mm) and a `0F 01` report.
-- [ ] The config parses the example above and rejects bad lines with the line number — proof: unit tests for a valid file, an unknown key, an unknown output and a bad number.
-- [ ] Stick pairs, dead zone, full point and curve give the right output — proof: table tests, including a centered stick when both keys are fully down, and full deflection at `full`.
+- [x] Depth reports parse with and without the leading report ID, and a `0F` layer report is skipped — proof: a unit test with bytes from the capture (`1b 6c 01 08` → Q, 3.64 mm) and a `0F 01` report. Done: `TestParseDepth`.
+- [x] The config parses the example above and rejects bad lines with the line number — proof: unit tests for a valid file, an unknown key, an unknown output and a bad number. Done: `TestParsePilotExample`, `TestParseConfigErrors`.
+- [x] Stick pairs, dead zone, full point and curve give the right output — proof: table tests, including a centered stick when both keys are fully down, and full deflection at `full`. Done: `TestStickPair`, `TestCurve`, `TestTrigger`.
 - [ ] The throttle rises at `rate` %/s at a full press, slower at a partial one, and holds when released — proof: a unit test with a fake clock, plus on hardware the right trigger in the Windows "Set up USB game controllers" panel (`joy.cpl`) or a gamepad tester.
 - [ ] `fun60ctl gamepad pilot.conf` shows a virtual Xbox 360 controller whose sticks and triggers follow the keys — proof: the user watches the axes move in a gamepad tester for each key in the first layout.
 - [ ] Streaming stops and the pad disappears on Ctrl+C and on closing the console window — proof: after each, the vendor app's simulation mode starts from off (no `IN` reports before entering it), and the controller is gone from `joy.cpl`.
@@ -90,9 +90,14 @@ The first layout, from the user, as a pilot sees it:
 - [ ] Without ViGEmBus installed, `gamepad` fails with a message naming the driver — proof: the error text, checked by a unit test on the bus-not-found path, or on a PC without the driver.
 - [ ] `gamepad` and `keys` refuse the dongle with a clear message — proof: `-dongle gamepad pilot.conf` prints it.
 - [ ] `info`, `actuation` and `light` are unchanged — proof: the existing tests pass, and `actuation next` works on the cable.
-- [ ] The README documents `gamepad`, `keys`, the config format with the pilot example, ViGEmBus install, and the depth-streaming protocol under How it works — proof: the sections exist.
-- [ ] CI checks the Windows-only code — proof: `GOOS=windows go vet` and a `GOOS=windows` golangci-lint run on the ViGEm package both pass on the macOS runner.
-- [ ] `docs/backlog/analog-gamepad-bridge.md` is removed — proof: `git rm` in the final commit.
+- [x] The README documents `gamepad`, `keys`, the config format with the pilot example, ViGEmBus install, and the depth-streaming protocol under How it works — proof: the sections exist.
+- [ ] CI checks the Windows-only code — proof: `GOOS=windows go vet` and a `GOOS=windows` golangci-lint run on the ViGEm package both pass on the macOS runner. Both pass locally. ⚠️ The CI steps are written, but this session can't push workflow changes, so the user adds them to `ci.yml`.
+- [x] `docs/backlog/analog-gamepad-bridge.md` is removed — proof: `git rm` in the final commit.
+
+- [x] ➕ `keys` prints one line per press when the key comes back up (`0x08  q  3.64 mm`), so the line can show the deepest point — proof: `TestKeyPressesPrintOnRelease`.
+- [x] ➕ Depth is read from both interface 1 candidates (page `0x0C` and `0xFFFF`, usage 1). A candidate that fails to read is skipped, and the stream fails only when all do — proof: `TestDepthStreamSkipsLayerReportsAndFailedReaders`, `TestDepthStreamFailsWhenAllReadersFail`. ⚠️ Which one delivers on Windows: check `-v` output on hardware.
+- [x] ➕ Streaming sends off, on, then off on exit — proof: `TestStartStreamingSendsOffOnThenOff`.
+- [x] ➕ `examples/pilot.conf` holds the pilot layout, and a test parses it so it stays valid.
 
 ## Work order
 
