@@ -31,9 +31,9 @@ type reader interface {
 	Close() error
 }
 
-// depthStream reads depth reports from every collection that may carry them.
-// On Windows each top-level collection of an interface is its own HID path,
-// so it opens the candidates by page and usage and uses whichever delivers.
+// depthStream reads depth reports from every matching collection. On
+// Windows each top-level collection of an interface is its own HID path, and
+// depth arrives on MI_01&Col05; on other systems a match may be listed twice.
 type depthStream struct {
 	readers []reader
 	depths  chan proto.Depth
@@ -43,11 +43,10 @@ type depthStream struct {
 	alive   atomic.Int32 // readers still running; the stream fails when the last one does
 }
 
-// Depth reports arrive on interface 1: next to the consumer control
-// collection (page 0x0C, usage 1), in a vendor collection (page 0xFFFF, usage 1).
+// Depth reports arrive on interface 1, in the vendor collection with usage 1.
+// The command interface is the vendor collection with usage 2.
 func isDepthCandidate(info *hid.DeviceInfo) bool {
-	return info.ProductID == pidWired && info.Usage == 1 &&
-		(info.UsagePage == vendorPage || info.UsagePage == 0x0C)
+	return info.ProductID == pidWired && info.UsagePage == vendorPage && info.Usage == 1
 }
 
 func openDepthStream() (*depthStream, error) {

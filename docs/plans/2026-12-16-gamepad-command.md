@@ -78,8 +78,8 @@ The first layout, from the user, as a pilot sees it:
 
 ## Definition of Done
 
-- [ ] `fun60ctl keys` prints code, name and depth when a key goes down, over the cable on Windows — proof: Q shows `0x08 q`, Space `0x29 space`, and the user reads off right Shift and right Ctrl.
-- [ ] The key name table matches the board for the keys in the first layout — proof: `keys` shows the expected name for A, D, W, S, Q, E, right Shift, right Ctrl and Space. Any wrong guess is fixed in the table.
+- [x] `fun60ctl keys` prints code, name and depth when a key goes down, over the cable on Windows — proof: Q shows `0x08 q`, Space `0x29 space`, and the user reads off right Shift and right Ctrl. Done: on Windows, Q `0x08`, Space `0x29`, right Shift `0x4C`, right Ctrl `0x53`.
+- [x] The key name table matches the board for the keys in the first layout — proof: `keys` shows the expected name for A, D, W, S, Q, E, right Shift, right Ctrl and Space. Any wrong guess is fixed in the table. Done: right Shift was wrong (column 13, really 12) and is fixed. A, D, W, S, E were measured in the vendor app capture.
 - [x] Depth reports parse with and without the leading report ID, and a `0F` layer report is skipped — proof: a unit test with bytes from the capture (`1b 6c 01 08` → Q, 3.64 mm) and a `0F 01` report. Done: `TestParseDepth`.
 - [x] The config parses the example above and rejects bad lines with the line number — proof: unit tests for a valid file, an unknown key, an unknown output and a bad number. Done: `TestParsePilotExample`, `TestParseConfigErrors`.
 - [x] Stick pairs, dead zone, full point and curve give the right output — proof: table tests, including a centered stick when both keys are fully down, and full deflection at `full`. Done: `TestStickPair`, `TestCurve`, `TestTrigger`.
@@ -95,7 +95,7 @@ The first layout, from the user, as a pilot sees it:
 - [x] `docs/backlog/analog-gamepad-bridge.md` is removed — proof: `git rm` in the final commit.
 
 - [x] ➕ `keys` prints one line per press when the key comes back up (`0x08  q  3.64 mm`), so the line can show the deepest point — proof: `TestKeyPressesPrintOnRelease`.
-- [x] ➕ Depth is read from both interface 1 candidates (page `0x0C` and `0xFFFF`, usage 1). A candidate that fails to read is skipped, and the stream fails only when all do — proof: `TestDepthStreamSkipsLayerReportsAndFailedReaders`, `TestDepthStreamFailsWhenAllReadersFail`. ⚠️ Which one delivers on Windows: check `-v` output on hardware.
+- [x] ➕ Depth is read from both interface 1 candidates (page `0x0C` and `0xFFFF`, usage 1). A candidate that fails to read is skipped, and the stream fails only when all do — proof: `TestDepthStreamSkipsLayerReportsAndFailedReaders`, `TestDepthStreamFailsWhenAllReadersFail`. On Windows, depth arrives on `MI_01&Col05` (page `0xFFFF`, usage 1), and `0x0C` stayed silent, so only the vendor collection is opened now.
 - [x] ➕ Streaming sends off, on, then off on exit — proof: `TestStartStreamingSendsOffOnThenOff`.
 - [x] ➕ `examples/pilot.conf` holds the pilot layout, and a test parses it so it stays valid.
 

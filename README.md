@@ -115,7 +115,7 @@ curve    = 1.0         # output = input^curve
 
 - Outputs: `left_x`, `left_y`, `right_x`, `right_y` take two keys. `left_trigger`, `right_trigger` take one key, or `throttle <up> <down> [rate=N]`. Unmapped outputs stay at zero.
 - A throttle holds its value. A light press moves it slowly, a full press at `rate` percent per second. It starts at 0.
-- Keys are names (`a`, `space`, `rshift`) or codes (`0x29`). Run `fun60ctl keys` and press a key to see its code and name. Names for keys other than Q W E R T Y, A S D F and Space are inferred from the key matrix, so check them with `keys` before you rely on them.
+- Keys are names (`a`, `space`, `rshift`) or codes (`0x29`). Run `fun60ctl keys` and press a key to see its code and name. Names for keys other than Tab, Q W E R T Y, A S D F, Space, right Shift and right Ctrl are inferred from the key matrix, so check them with `keys` before you rely on them.
 - The keys still type while the pad runs. In the game, unbind them from their keyboard actions and bind only the pad axes. Shift and Ctrl are modifiers, so Shift+A reaches the game while you hold the throttle key.
 
 Use one config per game, for example `ksp.conf` and `msfs.conf`.
@@ -179,7 +179,7 @@ dongle:  cmd → 50 ms → FC → 20 ms → GET_REPORT = reply, or zeros → rep
 ### Key depth
 
 `1B 01` turns depth streaming on, `1B 00` turns it off. Both are normal feature-report frames on the vendor interface.
-While it's on, the board pushes input report ID 5 on interface 1 every time a key moves about 0.1 mm. Chrome showed that interface with a consumer control collection (page `0x0C`, usage 1) and a vendor one (page `0xFFFF`, usage 1). `fun60ctl` listens on both, and `-v` shows which one delivers:
+While it's on, the board pushes input report ID 5 every time a key moves about 0.1 mm. It arrives on interface 1, in the vendor collection with usage 1 (page `0xFFFF`; on Windows `MI_01&Col05`):
 
 ```
 [05] 1B <depth lo> <depth hi> <key> 00 …
