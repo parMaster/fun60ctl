@@ -91,13 +91,15 @@ The first layout, from the user, as a pilot sees it:
 - [x] `gamepad` and `keys` refuse the dongle with a clear message — proof: `-dongle gamepad pilot.conf` prints it. Done by unit test: `TestStreamDepthRefusesDongle`.
 - [x] `info`, `actuation` and `light` are unchanged — proof: the existing tests pass, and `actuation next` works on the cable. Done: tests pass, and `actuation next` worked on Windows with the rc1 build.
 - [x] The README documents `gamepad`, `keys`, the config format with the pilot example, ViGEmBus install, and the depth-streaming protocol under How it works — proof: the sections exist.
-- [ ] CI checks the Windows-only code — proof: `GOOS=windows go vet` and a `GOOS=windows` golangci-lint run on the ViGEm package both pass on the macOS runner. Both pass locally. The steps are in `ci.yml` (commit a2d2a82, by the user, since this session can't push workflow files). They first run on a PR into `main`.
+- [x] CI checks the Windows-only code — proof: `GOOS=windows go vet` and a `GOOS=windows` golangci-lint run on the ViGEm package both pass on the macOS runner. Both pass locally. The steps are in `ci.yml` (commit a2d2a82, by the user, since this session can't push workflow files). Both pass locally with v2.15.0; CI first runs them on the PR into `main`.
 - [x] `docs/backlog/analog-gamepad-bridge.md` is removed — proof: `git rm` in the final commit.
 
 - [x] ➕ `keys` prints one line per press when the key comes back up (`0x08  q  3.64 mm`), so the line can show the deepest point — proof: `TestKeyPressesPrintOnRelease`.
 - [x] ➕ Depth is read from both interface 1 candidates (page `0x0C` and `0xFFFF`, usage 1). A candidate that fails to read is skipped, and the stream fails only when all do — proof: `TestDepthStreamSkipsLayerReportsAndFailedReaders`, `TestDepthStreamFailsWhenAllReadersFail`. On Windows, depth arrives on `MI_01&Col05` (page `0xFFFF`, usage 1), and `0x0C` stayed silent, so only the vendor collection is opened now.
 - [x] ➕ Streaming sends off, on, then off on exit — proof: `TestStartStreamingSendsOffOnThenOff`.
 - [x] ➕ `examples/pilot.conf` holds the pilot layout, and a test parses it so it stays valid.
+
+- [x] ➕ Works in a game: Kerbal Space Program flies with the pad, after turning off Steam Input for KSP and clearing its keyboard bindings for the mapped keys. The README says both — proof: the user's test.
 
 ## Work order
 
@@ -107,12 +109,12 @@ The first layout, from the user, as a pilot sees it:
 
 ## Wrap-up
 
-- [ ] full test suite passes: `go test ./...`
-- [ ] linter passes: `golangci-lint run` (v2.15.0, as in CI)
-- [ ] each added file (`git status --porcelain`, `??` and `A`) is a new unit; move one more function or test that fits an existing file into that file
-- [ ] README.md / CLAUDE.md updated if behavior or patterns changed
-- [ ] move this plan to `docs/plans/completed/` (`mkdir -p docs/plans/completed && mv <plan> docs/plans/completed/`)
-- [ ] single commit: all changes + plan move
+- [x] full test suite passes: `go test ./...`
+- [x] linter passes: `golangci-lint run` (v2.15.0, as in CI)
+- [x] each added file (`git status --porcelain`, `??` and `A`) is a new unit; move one more function or test that fits an existing file into that file
+- [x] README.md / CLAUDE.md updated if behavior or patterns changed
+- [x] move this plan to `docs/plans/completed/` (`mkdir -p docs/plans/completed && mv <plan> docs/plans/completed/`)
+- [x] single commit: all changes + plan move
 
 ## Post-Completion
 

@@ -120,6 +120,13 @@ curve    = 1.0         # output = input^curve
 
 Use one config per game, for example `ksp.conf` and `msfs.conf`.
 
+If a Steam game moves in full steps, as if the keys were pressed instead of the axes:
+
+- Turn off Steam Input for that game: right-click it in Steam → Properties → Controller → "Disable Steam Input". Otherwise Steam can turn the pad back into key presses.
+- In the game, clear the keyboard bindings of every key the config uses, and keep only the axis bindings.
+
+Tested in Kerbal Space Program with both of these done.
+
 ## Build from source
 
 macOS (go-hid bundles hidapi, so nothing else is needed):
