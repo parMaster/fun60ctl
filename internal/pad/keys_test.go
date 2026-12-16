@@ -7,7 +7,7 @@ func TestMeasuredKeyCodes(t *testing.T) {
 	measured := map[string]byte{
 		"q": 0x08, "w": 0x0E, "e": 0x14, "r": 0x1A, "t": 0x20, "y": 0x26,
 		"a": 0x09, "s": 0x0F, "d": 0x15, "f": 0x1B, "space": 0x29,
-		"tab": 0x02, "rshift": 0x4C, "rctrl": 0x53,
+		"tab": 0x02, "lalt": 0x17, "rshift": 0x4C, "rctrl": 0x53,
 	}
 	for name, code := range measured {
 		got, err := ParseKey(name)

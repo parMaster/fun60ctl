@@ -115,7 +115,7 @@ curve    = 1.0         # output = input^curve
 
 - Outputs: `left_x`, `left_y`, `right_x`, `right_y` take two keys. `left_trigger`, `right_trigger` take one key, or `throttle <up> <down> [rate=N]`. Unmapped outputs stay at zero.
 - A throttle holds its value. A light press moves it slowly, a full press at `rate` percent per second. It starts at 0.
-- Keys are names (`a`, `space`, `rshift`) or codes (`0x29`). Run `fun60ctl keys` and press a key to see its code and name. Names for keys other than Tab, Q W E R T Y, A S D F, Space, right Shift and right Ctrl are inferred from the key matrix, so check them with `keys` before you rely on them.
+- Keys are names (`a`, `space`, `rshift`) or codes (`0x29`). Run `fun60ctl keys` and press a key to see its code and name. Names for keys other than Tab, Q W E R T Y, A S D F, Space, left Alt, right Shift and right Ctrl are inferred from the key matrix, so check them with `keys` before you rely on them.
 - The keys still type while the pad runs. In the game, unbind them from their keyboard actions and bind only the pad axes. Shift and Ctrl are modifiers, so Shift+A reaches the game while you hold the throttle key.
 
 Use one config per game, for example `ksp.conf` and `msfs.conf`.

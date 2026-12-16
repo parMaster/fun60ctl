@@ -10,7 +10,7 @@ import (
 
 // The board numbers keys by matrix position: code = column*6 + row. Row 1 is
 // the number row and row 5 the bottom row. Tab, Q, W, E, R, T, Y, A, S, D, F,
-// Space, right Shift and right Ctrl were measured; the rest follow the usual
+// Space, left Alt, right Shift and right Ctrl were measured; the rest follow the usual
 // 60% matrix, where the ISO key next to left Shift takes column 1.
 // `fun60ctl keys` shows the real code of any key.
 var rows = [...][]string{
@@ -18,7 +18,7 @@ var rows = [...][]string{
 	2: {"tab", "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "lbracket", "rbracket", "backslash"},
 	3: {"caps", "a", "s", "d", "f", "g", "h", "j", "k", "l", "semicolon", "quote", "", "enter"},
 	4: {"lshift", "", "z", "x", "c", "v", "b", "n", "m", "comma", "period", "slash", "rshift", ""},
-	5: {"lctrl", "lwin", "lalt", "", "", "", "space", "", "", "", "ralt", "fn", "menu", "rctrl"},
+	5: {"lctrl", "lwin", "", "lalt", "", "", "space", "", "", "", "ralt", "fn", "menu", "rctrl"},
 }
 
 var (
