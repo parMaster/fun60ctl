@@ -89,10 +89,10 @@ Games see the pad like a real one, with analog sticks, triggers and every button
 It works over the USB cable only, because the board streams key depth only there.
 
 1. Install the [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver once. It's the driver that provides the virtual pad.
-2. Write a config, or start from an example: [`examples/msfs.conf`](examples/msfs.conf) for Microsoft Flight Simulator, [`examples/ksp.conf`](examples/ksp.conf) for Kerbal Space Program, or [`examples/pilot.conf`](examples/pilot.conf), which lists every control and option.
-3. Run `fun60ctl gamepad pilot.conf` and leave it running. Ctrl+C or closing the window stops it.
+2. Write a config, or start from an example: [`examples/msfs.conf`](examples/msfs.conf) for Microsoft Flight Simulator, [`examples/ksp.conf`](examples/ksp.conf) for Kerbal Space Program, or [`examples/full.conf`](examples/full.conf), which lists every control and option to cut down to what you need.
+3. Run `fun60ctl gamepad full.conf` and leave it running. Ctrl+C or closing the window stops it.
 
-The example is for a flight sim, flown like a sidestick:
+The live lines in `full.conf` fly a plane like a sidestick:
 
 | Keys | Airplane | Pad output |
 |---|---|---|

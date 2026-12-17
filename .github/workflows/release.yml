@@ -78,4 +78,4 @@ jobs:
           sha256sum fun60ctl-* > checksums.txt
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes "Binaries for macOS (arm64, amd64) and Windows (amd64).
 
-          The Windows binary is untested. The macOS binaries are unsigned: run \`xattr -d com.apple.quarantine <file>\` and \`chmod +x <file>\` before the first run." fun60ctl-* checksums.txt
+          The macOS binaries are unsigned: run \`xattr -d com.apple.quarantine <file>\` and \`chmod +x <file>\` before the first run." fun60ctl-* checksums.txt

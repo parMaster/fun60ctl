@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-func TestParsePilotExample(t *testing.T) {
-	f, err := os.Open("../../examples/pilot.conf")
+func TestParseFullExample(t *testing.T) {
+	f, err := os.Open("../../examples/full.conf")
 	if err != nil {
 		t.Fatal(err)
 	}
