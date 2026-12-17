@@ -34,6 +34,7 @@ commands:
   light              show the active lighting (custom 1-5, or a built-in mode)
   light <1-5>        select that custom lighting layer
   light next         select the next custom lighting layer, wrapping 5 -> 1
+  fnkeys             put the Fn+F/G/H/J shortcuts for layers 1-4 back on the board (cable only)
   keys               print each key's code and depth as you press it (cable only)
   gamepad <config>   turn key depth into virtual Xbox 360 or DS4 pads (Windows, cable only)
 
@@ -76,7 +77,7 @@ func run(args []string) error {
 	counts := map[string]byte{"actuation": proto.LayerCount, "light": proto.CustomLightCount}
 	cmd := args0(args)
 	count, layered := counts[cmd]
-	validCmd := (len(args) == 1 && (cmd == "info" || cmd == "keys" || layered)) ||
+	validCmd := (len(args) == 1 && (cmd == "info" || cmd == "keys" || cmd == "fnkeys" || layered)) ||
 		(len(args) == 2 && (layered || cmd == "gamepad"))
 	if !validCmd {
 		flag.Usage()
@@ -119,6 +120,8 @@ func run(args []string) error {
 		return cmdInfo(b)
 	case cmd == "keys":
 		return cmdKeys(b)
+	case cmd == "fnkeys":
+		return cmdFnKeys(b)
 	case cmd == "gamepad":
 		return cmdGamepad(b, args[1], cfg)
 	case args[0] == "light" && len(args) == 1:

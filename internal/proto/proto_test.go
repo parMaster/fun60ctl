@@ -203,3 +203,15 @@ func TestParseDepth(t *testing.T) {
 		}
 	}
 }
+
+func TestFnKeyFrames(t *testing.T) {
+	// J is key 0x2D: byte 180 of the table, so page 2, offset 52.
+	f, off := GetFnPage(1, 0x2D)
+	if want := []byte{0x90, 0, 1, 0xFF, 2, 0, 0, 0x6D}; string(f[:8]) != string(want) || off != 52 {
+		t.Errorf("get: % X offset %d, want % X offset 52", f[:8], off, want)
+	}
+	f = SetFnKey(1, 0x2D, SwitchLayerAction(3))
+	if want := []byte{0x10, 0, 1, 0x2D, 0, 0, 0, 0xC1, 8, 0, 4, 3}; string(f[:12]) != string(want) {
+		t.Errorf("set: % X, want % X", f[:12], want)
+	}
+}

@@ -17,6 +17,8 @@ const (
 	OpGetProfile byte = 0x84
 	OpSetLED     byte = 0x07
 	OpGetLED     byte = 0x87
+	OpSetFn      byte = 0x10
+	OpGetFn      byte = 0x90
 	OpFetchReply byte = 0xFC
 	OpDepth      byte = 0x1B // depth streaming: the on/off command and each pushed depth report
 )
@@ -205,4 +207,29 @@ func ParseLayer(resp []byte) (byte, error) {
 		return 0, fmt.Errorf("%w: layer %d out of range", ErrBadReply, r[1])
 	}
 	return r[1], nil
+}
+
+// FnLayerCount is how many Fn layers the board has. The Mac position of the
+// physical switch has its own pair, which fun60ctl leaves alone.
+const FnLayerCount = 2
+
+// Action is what a key does: a type byte and three params. All zeros is an empty key.
+type Action [4]byte
+
+// SwitchLayerAction switches to an actuation layer (0-based). The vendor app
+// shows it as "Switch to Profile N", but doesn't offer it.
+func SwitchLayerAction(layer byte) Action { return Action{8, 0, 4, layer} }
+
+// GetFnPage asks for the page of a Windows Fn layer that holds key, and returns
+// the key's offset in it. The reply is 16 actions, with no opcode echo.
+func GetFnPage(layer, key byte) (frame [ReportLen]byte, offset int) {
+	pos := int(key) * 4
+	return Frame(OpGetFn, 0, layer, 0xFF, byte(pos/ReportLen)), pos % ReportLen
+}
+
+// SetFnKey sets the action of one key on a Windows Fn layer.
+func SetFnKey(layer, key byte, a Action) [ReportLen]byte {
+	r := Frame(OpSetFn, 0, layer, key)
+	copy(r[8:], a[:])
+	return r
 }

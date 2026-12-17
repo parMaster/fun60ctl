@@ -1,7 +1,8 @@
 # fun60ctl
 
 Switch the actuation layer (the 4 sets of magnetic-switch settings) on a MonsGeek FUN60 Pro from the command line.
-The stock firmware dropped the Fn+F/G/H/J shortcut, so this does the same switch over the cable in about 160 ms, or over the 2.4 GHz dongle in about 250 ms.
+The stock firmware dropped the Fn+F/G/H/J shortcut. `fun60ctl fnkeys` puts it back on the keyboard itself, with no flashing.
+The command line does the same switch over the cable in about 160 ms, or over the 2.4 GHz dongle in about 250 ms.
 It can also bring back your custom lighting layers after Fn+Enter has switched the board to the built-in lighting modes.
 On Windows, it can turn how deep you press keys into a virtual Xbox 360 pad, for analog stick, rudder, throttle and brakes in a flight sim.
 A hotkey tool like Karabiner or PowerToys can call it.
@@ -18,11 +19,99 @@ fun60ctl actuation next     # switch to the next layer, wrapping 4 -> 1
 fun60ctl light              # print the active lighting: "custom 1-5" or "built-in mode N"
 fun60ctl light <1-5>        # select that custom lighting layer
 fun60ctl light next         # select the next custom layer, wrapping 5 -> 1; from a built-in mode, custom 1
+fun60ctl fnkeys             # put the Fn+F/G/H/J shortcuts for layers 1-4 back on the keyboard (cable only)
 fun60ctl keys               # print each key's code, name and depth as you press it (cable only)
 fun60ctl gamepad <config>   # key depth as a virtual Xbox 360 pad (Windows, cable only)
 ```
 
 Flags: `-v` prints HID interfaces, raw reports and timings. `-dongle` forces the 2.4 GHz dongle. `-force` skips the FUN60 Pro `dev_id` check.
+
+## Get Fn+F/G/H/J back
+
+The manual promises Fn+F/G/H/J for actuation layers 1–4. Recent stock firmware still knows the action, but leaves those keys empty, and the vendor app doesn't offer it.
+Connect the cable, close the vendor app, and run this once:
+
+```
+fun60ctl fnkeys
+```
+
+```
+Fn+F → layer 1
+Fn+G → layer 2
+Fn+H → layer 3
+Fn+J → layer 4
+```
+
+- The keyboard does the switch itself, so it needs no software on the computer afterwards.
+- It writes both Fn layers, and changes only these four keys. If one of them already does something else, it stops and changes nothing.
+- The vendor app then shows the keys as "Switch to Profile 1" to "4". Profile is its name for an actuation layer.
+- If a reset or a firmware update clears the keys, run it again.
+- It writes the Fn layers of the physical switch's Win position. The Mac position seems to have its own, which it leaves alone.
+
+### Without installing anything
+
+The vendor app's page can already talk to the keyboard, so its console can do the same job:
+
+1. Connect the cable, open [app.monsgeek.com](https://app.monsgeek.com) in Chrome, and connect the keyboard there.
+2. Press F12 and open Console.
+3. Paste the code below and press Enter. If Chrome blocks the paste, type `allow pasting` first.
+
+`Promise {<pending>}` means it's still running. It ends with a line that says what it wrote. Like `fnkeys`, it fills only empty keys, and only on a FUN60 Pro.
+
+<details>
+<summary>The code</summary>
+
+```js
+(async () => {
+  console.log("fnkeys: checking the keyboard, this can take 10 seconds...");
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const dev = (await navigator.hid.getDevices()).find(d =>
+    d.vendorId === 0x3151 && d.productId === 0x5030 &&
+    d.collections.some(c => c.usagePage === 0xFFFF && c.usage === 2));
+  if (!dev) throw Error("no keyboard: plug in the cable and connect it in the app first");
+  if (!dev.opened) await dev.open();
+  const send = async (head, body = []) => {
+    const f = new Uint8Array(64);
+    f.set(head);
+    f[7] = 0xFF - head.reduce((a, b) => a + b, 0);
+    f.set(body, 8);
+    await dev.sendFeatureReport(0, f);
+  };
+  const ask = async head => {
+    await send(head);
+    await sleep(60);
+    const v = await dev.receiveFeatureReport(0);
+    return [...new Uint8Array(v.buffer, v.byteOffset, v.byteLength)];
+  };
+  const info = await ask([0x8F]);
+  const skip = info[0] === 0x8F ? 0 : 1; // some systems keep the report ID in front
+  const id = info[skip + 1] | info[skip + 2] << 8;
+  if (info[skip] !== 0x8F || ![2304, 2305, 2464, 2600, 2785].includes(id)) throw Error("not a FUN60 Pro, or no clear answer; nothing written");
+  const read = async (layer, key) => {
+    for (let i = 0, last; i < 10; i++) { // the same answer twice in a row is a fresh one
+      const p = (await ask([0x90, 0, layer, 0xFF, key >> 4])).slice(skip, skip + 64);
+      if (p.length === 64 && String(p) === last) return String(p.slice(key % 16 * 4, key % 16 * 4 + 4));
+      last = String(p);
+    }
+    throw Error("unclear answers from the keyboard; try again");
+  };
+  const todo = [];
+  for (const layer of [0, 1]) for (const [i, key] of [0x1B, 0x21, 0x27, 0x2D].entries()) {
+    const want = [8, 0, 4, i], got = await read(layer, key);
+    if (got === String(want)) continue;
+    if (got !== "0,0,0,0") throw Error(`Fn+${"FGHJ"[i]} on Fn layer ${layer + 1} already does something else; nothing written`);
+    todo.push([layer, key, want]);
+  }
+  for (const [layer, key, want] of todo) {
+    await send([0x10, 0, layer, key], want);
+    await sleep(250);
+    if (await read(layer, key) !== String(want)) throw Error("a write didn't stick; stopped");
+  }
+  console.log(todo.length ? `Done: wrote ${todo.length} keys. Fn+F/G/H/J switch to layers 1-4.` : "Fn+F/G/H/J were already set; nothing written.");
+})().catch(e => console.error("fnkeys:", e.message));
+```
+
+</details>
 
 ## The three kinds of layers
 
@@ -30,7 +119,7 @@ The board has three separate sets of layers. You edit all of them in the vendor 
 
 | Layers | What they hold | How to switch |
 |---|---|---|
-| 4 actuation layers | everything in the app's Configuration tab: Remap (what each key types, not the Fn shortcuts), the magnetic switch settings, and other settings such as the polling rate | `fun60ctl actuation <1-4>`; the stock firmware dropped Fn+F/G/H/J |
+| 4 actuation layers | everything in the app's Configuration tab: Remap (what each key types, not the Fn shortcuts), the magnetic switch settings, and other settings such as the polling rate | `fun60ctl actuation <1-4>`, or Fn+F/G/H/J after `fun60ctl fnkeys` |
 | 2 Fn layers | what Fn+key does | RAlt+Space cycles them |
 | 5 custom lighting layers | your own lighting | Fn+/ cycles them, or `fun60ctl light <1-5>` |
 
@@ -42,7 +131,7 @@ Each actuation layer has its own Remap, so one layer can hold the Mac key order:
 
 1. In the app's Configuration tab, pick layer 4.
 2. In Remap, set the left Win key to Alt, and the left Alt key to Win.
-3. Run `fun60ctl actuation 4` for the Mac order, and `fun60ctl actuation 1` for the Windows order. Both can go on a hotkey, as below.
+3. Run `fun60ctl fnkeys` once. Then Fn+J gives the Mac order, and Fn+F the Windows order.
 
 Leave the physical switch where it is. The layer's magnetic switch settings change along with the keys, so set layer 4's to what you want on the Mac. The Fn shortcuts don't change.
 
@@ -243,6 +332,20 @@ dongle:  cmd → 50 ms → FC → 20 ms → GET_REPORT = reply, or zeros → rep
 - In a built-in mode, the reply shows that mode's speed, options and color.
 - `light <n>` reads the params, sets the mode to `0D` and the layer nibble to `n−1`, and writes the rest back unchanged. A custom layer keeps its own look, even when the other bytes came from a built-in mode. Over the dongle, the write gets no reply, so `fun60ctl` confirms it the same way as an actuation switch.
 
+### Fn keys
+
+`GET_FN` (`0x90`) reads a Fn layer, and `SET_FN` (`0x10`) writes one key of it:
+
+```
+90 <os> <fn layer> FF <page 0-7>           → 64 bytes: 16 keys × 4 bytes, no opcode echo
+10 <os> <fn layer> <key> 00 00 00 <sum>  <4-byte action>
+```
+
+- `os` is 0 for Windows and 1 for Mac. The key is its matrix position, as in the depth reports below.
+- The action `08 00 04 <layer 0-3>` switches the actuation layer. `00 00 00 00` is an empty key.
+- `GET_KEYMATRIX` (`8A <layer 0-3> FF <page> 00`) reads each actuation layer's Remap in the same format.
+- The action codes come from [monsgeek-akko-linux](https://github.com/echtzeit-solutions/monsgeek-akko-linux).
+
 ### Key depth
 
 `1B 01` turns depth streaming on, `1B 00` turns it off. Both are normal feature-report frames on the vendor interface.
@@ -278,6 +381,7 @@ On Windows, every command works over the cable and the dongle, and the PowerToys
 | `light <n>`, `light next` | works, ~220 ms, confirmed by read-back | works, ~290 ms, confirmed by read-back |
 
 - `SET_PROFILE` (`0x04`) is the actuation layer. Layer 2 was set to 0.55 mm in the vendor app. After `actuation 2`, keys triggered at 0.55 mm and the app showed layer 2 active.
+- Fn+F/G/H/J switch layers 1–4 once the keys are written to the Fn layers. Firmware v407 ships them empty.
 - The key map is stored per actuation layer too. With Win and Alt swapped in the app on layer 4 only, `actuation 4` and `actuation 1` switch between the two orders.
 - The OS mode can't be set from software over the cable. `GET_KBOPTION` (`0x89`) returns it in byte 1 (0 = Windows, 1 = Mac). `SET_KBOPTION` (`0x09`) with 1 there is echoed, but the board still reports 0 about 0.1 s later. [monsgeek-akko-linux](https://github.com/echtzeit-solutions/monsgeek-akko-linux) notes the same on another board. The manual's Fn+O shortcut does nothing on this one.
 - The backlight blinks once on a switch, the same as a switch from the app.

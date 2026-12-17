@@ -1,0 +1,111 @@
+package main
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	hid "github.com/sstallion/go-hid"
+
+	"github.com/parMaster/fun60ctl/internal/proto"
+)
+
+// fakeFn mimics a wired board with two Fn layers of 128 keys.
+type fakeFn struct {
+	fn     [2][512]byte
+	buf    []byte
+	bare   bool // the platform drops the report ID from replies
+	stale  int  // how many Fn reads still return the previous reply
+	ignore bool // the board drops writes
+	writes int
+}
+
+func (f *fakeFn) SendFeatureReport(p []byte) (int, error) {
+	r := p[1:]
+	out := make([]byte, proto.ReportLen)
+	switch r[0] {
+	case proto.OpGetInfo:
+		copy(out, []byte{proto.OpGetInfo, 0xE1, 0x0A, 0, 0, 0, 0, 7, 4})
+	case proto.OpGetFn:
+		if f.stale > 0 {
+			f.stale--
+			return len(p), nil
+		}
+		copy(out, f.fn[r[2]][int(r[4])*proto.ReportLen:])
+	case proto.OpSetFn:
+		f.writes++
+		if !f.ignore {
+			copy(f.fn[r[2]][int(r[3])*4:], r[8:12])
+		}
+		return len(p), nil
+	}
+	f.buf = out
+	return len(p), nil
+}
+
+func (f *fakeFn) GetFeatureReport(p []byte) (int, error) {
+	if f.bare {
+		return copy(p, f.buf), nil
+	}
+	p[0] = 0
+	return 1 + copy(p[1:], f.buf), nil
+}
+
+func (f *fakeFn) Close() error { return nil }
+
+func wiredBoard(f *fakeFn) board {
+	return board{dev: f, info: hid.DeviceInfo{ProductID: pidWired}}
+}
+
+// F G H J, as measured on the board.
+var fnCodes = [4]int{0x1B, 0x21, 0x27, 0x2D}
+
+func TestFnKeysWritesOnlyTheFourKeys(t *testing.T) {
+	for _, bare := range []bool{false, true} {
+		f := &fakeFn{bare: bare, stale: 1}
+		f.fn[0][0x15*4] = 0x0E // a neighbor, Fn+D
+		want := f.fn
+		for l := range want {
+			for i, k := range fnCodes {
+				copy(want[l][k*4:], []byte{8, 0, 4, byte(i)})
+			}
+		}
+		if err := cmdFnKeys(wiredBoard(f)); err != nil {
+			t.Fatal(err)
+		}
+		if f.fn != want {
+			t.Errorf("bare=%v: the Fn layers differ from the plan", bare)
+		}
+		if f.writes != 8 {
+			t.Errorf("bare=%v: %d writes, want 8", bare, f.writes)
+		}
+		if err := cmdFnKeys(wiredBoard(f)); err != nil || f.writes != 8 {
+			t.Errorf("bare=%v: second run: err %v, %d writes, want none", bare, err, f.writes-8)
+		}
+	}
+}
+
+func TestFnKeysKeepsOtherActions(t *testing.T) {
+	f := &fakeFn{}
+	copy(f.fn[1][0x2D*4:], []byte{0, 0, 0x3A, 0}) // Fn+J types F1 on the last key checked
+	err := cmdFnKeys(wiredBoard(f))
+	if err == nil || !strings.Contains(err.Error(), "fn+j on Fn layer 2") {
+		t.Errorf("err = %v, want one that names fn+j on Fn layer 2", err)
+	}
+	if f.writes != 0 {
+		t.Errorf("%d writes, want none", f.writes)
+	}
+}
+
+func TestFnKeysReportsIgnoredWrite(t *testing.T) {
+	f := &fakeFn{ignore: true}
+	if err := cmdFnKeys(wiredBoard(f)); err == nil || f.writes != 1 {
+		t.Errorf("err = %v after %d writes, want an error after the first", err, f.writes)
+	}
+}
+
+func TestFnKeysNeedsCable(t *testing.T) {
+	if err := cmdFnKeys(dongleBoard(&fakeDongle{})); !errors.Is(err, errFnCable) {
+		t.Errorf("err = %v, want errFnCable", err)
+	}
+}
