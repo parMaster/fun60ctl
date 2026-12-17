@@ -220,6 +220,10 @@ type Action [4]byte
 // shows it as "Switch to Profile N", but doesn't offer it.
 func SwitchLayerAction(layer byte) Action { return Action{8, 0, 4, layer} }
 
+// CustomLightAction goes from a built-in lighting mode back to the custom
+// lighting layers. The vendor app doesn't know it.
+var CustomLightAction = Action{0x0D, 6, 0, 0}
+
 // GetFnPage asks for the page of a Windows Fn layer that holds key, and returns
 // the key's offset in it. The reply is 16 actions, with no opcode echo.
 func GetFnPage(layer, key byte) (frame [ReportLen]byte, offset int) {

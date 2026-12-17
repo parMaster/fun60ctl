@@ -34,7 +34,7 @@ commands:
   light              show the active lighting (custom 1-5, or a built-in mode)
   light <1-5>        select that custom lighting layer
   light next         select the next custom lighting layer, wrapping 5 -> 1
-  fnkeys             put the Fn+F/G/H/J shortcuts for layers 1-4 back on the board (cable only)
+  fnkeys             put Fn+F/G/H/J (layers 1-4) and Fn+K (custom lighting) on the board (cable only)
   keys               print each key's code and depth as you press it (cable only)
   gamepad <config>   turn key depth into virtual Xbox 360 or DS4 pads (Windows, cable only)
 

@@ -1,7 +1,7 @@
 # fun60ctl
 
 Switch the actuation layer (the 4 sets of magnetic-switch settings) on a MonsGeek FUN60 Pro from the command line.
-The stock firmware dropped the Fn+F/G/H/J shortcut. `fun60ctl fnkeys` puts it back on the keyboard itself, with no flashing.
+The stock firmware dropped the Fn+F/G/H/J shortcut. `fun60ctl fnkeys` puts it back on the keyboard itself, with no flashing. It also adds Fn+K, which the board never had: back from the built-in lighting modes to your own lighting.
 The command line does the same switch over the cable in about 160 ms, or over the 2.4 GHz dongle in about 250 ms.
 It can also bring back your custom lighting layers after Fn+Enter has switched the board to the built-in lighting modes.
 On Windows, it can turn how deep you press keys into a virtual Xbox 360 pad, for analog stick, rudder, throttle and brakes in a flight sim.
@@ -17,7 +17,7 @@ It talks to the stock firmware. Nothing gets flashed.
 > 2. Put your board's USB ID in `pidWired` in `main.go`, or in `productId` in the [console snippet](#without-installing-anything).
 > 3. Run `fun60ctl info` again. If it says "unknown model", add your `dev_id` to `fun60ProIDs`, or to the list in the snippet.
 >
-> Start with the commands that only read: `info`, `actuation` and `light`. Check the positions of F, G, H and J with `fun60ctl keys` before you run `fnkeys`.
+> Start with the commands that only read: `info`, `actuation` and `light`. Check the positions of F, G, H, J and K with `fun60ctl keys` before you run `fnkeys`.
 
 ## Commands
 
@@ -29,7 +29,7 @@ fun60ctl actuation next     # switch to the next layer, wrapping 4 -> 1
 fun60ctl light              # print the active lighting: "custom 1-5" or "built-in mode N"
 fun60ctl light <1-5>        # select that custom lighting layer
 fun60ctl light next         # select the next custom layer, wrapping 5 -> 1; from a built-in mode, custom 1
-fun60ctl fnkeys             # put the Fn+F/G/H/J shortcuts for layers 1-4 back on the keyboard (cable only)
+fun60ctl fnkeys             # put Fn+F/G/H/J (layers 1-4) and Fn+K (custom lighting) on the keyboard (cable only)
 fun60ctl keys               # print each key's code, name and depth as you press it (cable only)
 fun60ctl gamepad <config>   # key depth as a virtual Xbox 360 pad (Windows, cable only)
 ```
@@ -50,11 +50,14 @@ Fn+F → layer 1
 Fn+G → layer 2
 Fn+H → layer 3
 Fn+J → layer 4
+Fn+K → back to your custom lighting
 ```
 
+Fn+K isn't in the manual. Fn+Enter takes you to the built-in lighting modes, and the stock firmware has an action that goes back to the custom layer you left, but no key for it. K was free, and it's next to J.
+
 - The keyboard does the switch itself, so it needs no software on the computer afterwards.
-- It writes both Fn layers, and changes only these four keys. If one of them already does something else, it stops and changes nothing.
-- The vendor app then shows the keys as "Switch to Profile 1" to "4". Profile is its name for an actuation layer.
+- It writes both Fn layers, and changes only these five keys. If one of them already does something else, it stops and changes nothing.
+- The vendor app then shows F, G, H and J as "Switch to Profile 1" to "4". Profile is its name for an actuation layer. K shows as "System key", like the factory shortcuts, and the app won't let you rebind it.
 - If a reset or a firmware update clears the keys, run it again.
 - It writes the Fn layers of the physical switch's Win position. The Mac position seems to have its own, which it leaves alone.
 
@@ -105,11 +108,12 @@ The vendor app's page can already talk to the keyboard, so its console can do th
     }
     throw Error("unclear answers from the keyboard; try again");
   };
+  const keys = [["F", 0x1B, [8, 0, 4, 0]], ["G", 0x21, [8, 0, 4, 1]], ["H", 0x27, [8, 0, 4, 2]], ["J", 0x2D, [8, 0, 4, 3]], ["K", 0x33, [13, 6, 0, 0]]];
   const todo = [];
-  for (const layer of [0, 1]) for (const [i, key] of [0x1B, 0x21, 0x27, 0x2D].entries()) {
-    const want = [8, 0, 4, i], got = await read(layer, key);
+  for (const layer of [0, 1]) for (const [name, key, want] of keys) {
+    const got = await read(layer, key);
     if (got === String(want)) continue;
-    if (got !== "0,0,0,0") throw Error(`Fn+${"FGHJ"[i]} on Fn layer ${layer + 1} already does something else; nothing written`);
+    if (got !== "0,0,0,0") throw Error(`Fn+${name} on Fn layer ${layer + 1} already does something else; nothing written`);
     todo.push([layer, key, want]);
   }
   for (const [layer, key, want] of todo) {
@@ -117,7 +121,7 @@ The vendor app's page can already talk to the keyboard, so its console can do th
     await sleep(250);
     if (await read(layer, key) !== String(want)) throw Error("a write didn't stick; stopped");
   }
-  console.log(todo.length ? `Done: wrote ${todo.length} keys. Fn+F/G/H/J switch to layers 1-4.` : "Fn+F/G/H/J were already set; nothing written.");
+  console.log(todo.length ? `Done: wrote ${todo.length} keys. Fn+F/G/H/J switch to layers 1-4, Fn+K goes back to custom lighting.` : "Fn+F/G/H/J/K were already set; nothing written.");
 })().catch(e => console.error("fnkeys:", e.message));
 ```
 
@@ -131,9 +135,9 @@ The board has three separate sets of layers. You edit all of them in the vendor 
 |---|---|---|
 | 4 actuation layers | everything in the app's Configuration tab: Remap (what each key types, not the Fn shortcuts), the magnetic switch settings, and other settings such as the polling rate | `fun60ctl actuation <1-4>`, or Fn+F/G/H/J after `fun60ctl fnkeys` |
 | 2 Fn layers | what Fn+key does | RAlt+Space cycles them |
-| 5 custom lighting layers | your own lighting | Fn+/ cycles them, or `fun60ctl light <1-5>` |
+| 5 custom lighting layers | your own lighting | Fn+/ cycles them, or `fun60ctl light <1-5>`; Fn+K comes back to them after `fun60ctl fnkeys` |
 
-Fn+Enter switches from the custom lighting layers to the built-in lighting modes, and no key switches back. `light <1-5>` does.
+Fn+Enter switches from the custom lighting layers to the built-in lighting modes, and the stock board has no key that switches back. `light <1-5>` does, and so does Fn+K after `fnkeys`.
 
 ### Switch between Windows and Mac without the physical switch
 
@@ -352,7 +356,7 @@ dongle:  cmd → 50 ms → FC → 20 ms → GET_REPORT = reply, or zeros → rep
 ```
 
 - `os` is 0 for Windows and 1 for Mac. The key is its matrix position, as in the depth reports below.
-- The action `08 00 04 <layer 0-3>` switches the actuation layer. `00 00 00 00` is an empty key.
+- The action `08 00 04 <layer 0-3>` switches the actuation layer. `0D 06 00 00` goes from a built-in lighting mode back to the custom lighting layers. `00 00 00 00` is an empty key.
 - `GET_KEYMATRIX` (`8A <layer 0-3> FF <page> 00`) reads each actuation layer's Remap in the same format.
 - The action codes come from [monsgeek-akko-linux](https://github.com/echtzeit-solutions/monsgeek-akko-linux).
 

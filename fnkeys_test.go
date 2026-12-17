@@ -57,17 +57,23 @@ func wiredBoard(f *fakeFn) board {
 	return board{dev: f, info: hid.DeviceInfo{ProductID: pidWired}}
 }
 
-// F G H J, as measured on the board.
-var fnCodes = [4]int{0x1B, 0x21, 0x27, 0x2D}
+// F G H J K, as measured on the board, and what each should do.
+var fnWant = map[int][]byte{
+	0x1B: {8, 0, 4, 0},
+	0x21: {8, 0, 4, 1},
+	0x27: {8, 0, 4, 2},
+	0x2D: {8, 0, 4, 3},
+	0x33: {0x0D, 6, 0, 0},
+}
 
-func TestFnKeysWritesOnlyTheFourKeys(t *testing.T) {
+func TestFnKeysWritesOnlyItsKeys(t *testing.T) {
 	for _, bare := range []bool{false, true} {
 		f := &fakeFn{bare: bare, stale: 1}
 		f.fn[0][0x15*4] = 0x0E // a neighbor, Fn+D
 		want := f.fn
 		for l := range want {
-			for i, k := range fnCodes {
-				copy(want[l][k*4:], []byte{8, 0, 4, byte(i)})
+			for k, action := range fnWant {
+				copy(want[l][k*4:], action)
 			}
 		}
 		if err := cmdFnKeys(wiredBoard(f)); err != nil {
@@ -76,21 +82,21 @@ func TestFnKeysWritesOnlyTheFourKeys(t *testing.T) {
 		if f.fn != want {
 			t.Errorf("bare=%v: the Fn layers differ from the plan", bare)
 		}
-		if f.writes != 8 {
-			t.Errorf("bare=%v: %d writes, want 8", bare, f.writes)
+		if f.writes != 10 {
+			t.Errorf("bare=%v: %d writes, want 10", bare, f.writes)
 		}
-		if err := cmdFnKeys(wiredBoard(f)); err != nil || f.writes != 8 {
-			t.Errorf("bare=%v: second run: err %v, %d writes, want none", bare, err, f.writes-8)
+		if err := cmdFnKeys(wiredBoard(f)); err != nil || f.writes != 10 {
+			t.Errorf("bare=%v: second run: err %v, %d writes, want none", bare, err, f.writes-10)
 		}
 	}
 }
 
 func TestFnKeysKeepsOtherActions(t *testing.T) {
 	f := &fakeFn{}
-	copy(f.fn[1][0x2D*4:], []byte{0, 0, 0x3A, 0}) // Fn+J types F1 on the last key checked
+	copy(f.fn[1][0x33*4:], []byte{0, 0, 0x3A, 0}) // Fn+K types F1 on the last key checked
 	err := cmdFnKeys(wiredBoard(f))
-	if err == nil || !strings.Contains(err.Error(), "fn+j on Fn layer 2") {
-		t.Errorf("err = %v, want one that names fn+j on Fn layer 2", err)
+	if err == nil || !strings.Contains(err.Error(), "fn+k on Fn layer 2") {
+		t.Errorf("err = %v, want one that names fn+k on Fn layer 2", err)
 	}
 	if f.writes != 0 {
 		t.Errorf("%d writes, want none", f.writes)

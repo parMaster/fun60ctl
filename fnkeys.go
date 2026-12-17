@@ -10,8 +10,18 @@ import (
 	"github.com/parMaster/fun60ctl/internal/proto"
 )
 
-// fnSwitchKeys are the manual's Fn shortcuts for actuation layers 1..4.
-var fnSwitchKeys = [proto.LayerCount]string{"f", "g", "h", "j"}
+// fnBinds are the Fn shortcuts that fnkeys writes: the manual's keys for
+// actuation layers 1..4, and K, our own pick, to leave the built-in lighting modes.
+var fnBinds = []struct {
+	name   string
+	action proto.Action
+}{
+	{"f", proto.SwitchLayerAction(0)},
+	{"g", proto.SwitchLayerAction(1)},
+	{"h", proto.SwitchLayerAction(2)},
+	{"j", proto.SwitchLayerAction(3)},
+	{"k", proto.CustomLightAction},
+}
 
 // fnWriteDelay lets the board save one Fn key to its flash.
 const fnWriteDelay = 250 * time.Millisecond
@@ -29,18 +39,18 @@ type fnSlot struct {
 func fnSlots() ([]fnSlot, error) {
 	var slots []fnSlot
 	for layer := range byte(proto.FnLayerCount) {
-		for i, name := range fnSwitchKeys {
-			key, err := pad.ParseKey(name)
+		for _, b := range fnBinds {
+			key, err := pad.ParseKey(b.name)
 			if err != nil {
 				return nil, err
 			}
-			slots = append(slots, fnSlot{layer, key, name, proto.SwitchLayerAction(byte(i))})
+			slots = append(slots, fnSlot{layer, key, b.name, b.action})
 		}
 	}
 	return slots, nil
 }
 
-// cmdFnKeys puts the Fn+F/G/H/J layer shortcuts back on both Fn layers. It
+// cmdFnKeys writes the fnBinds shortcuts to both Fn layers. It
 // looks at every key before it writes any, and never replaces another action.
 func cmdFnKeys(b board) error {
 	if b.isDongle() {
@@ -82,10 +92,10 @@ func cmdFnKeys(b board) error {
 		}
 	}
 	if len(missing) == 0 {
-		fmt.Println("Fn+F/G/H/J already switch to layers 1-4")
+		fmt.Println("already set: Fn+F/G/H/J for layers 1-4, Fn+K for custom lighting")
 		return nil
 	}
-	fmt.Println("Fn+F/G/H/J now switch to layers 1-4")
+	fmt.Println("done: Fn+F/G/H/J for layers 1-4, Fn+K for custom lighting")
 	return nil
 }
 
