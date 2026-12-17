@@ -9,6 +9,16 @@ A hotkey tool like Karabiner or PowerToys can call it.
 
 It talks to the stock firmware. Nothing gets flashed.
 
+> **Made for one board:** the three-mode FUN60 Pro (cable, 2.4 GHz and Bluetooth), model number (`dev_id`) 2785, USB ID `3151:5030`, with firmware v407.
+> That's the board it's developed and tested on. MonsGeek sells other keyboards under the same name, such as the cable-only one, `3151:5029`. Those have different USB IDs, so `fun60ctl` doesn't find them over the cable.
+> I can't test the others, so I don't plan to support them. But you can probably adapt this to your board, if it's a close relative:
+>
+> 1. Run `fun60ctl -v info` with the cable connected. It lists the USB IDs it sees, even when it finds no keyboard it knows.
+> 2. Put your board's USB ID in `pidWired` in `main.go`, or in `productId` in the [console snippet](#without-installing-anything).
+> 3. Run `fun60ctl info` again. If it says "unknown model", add your `dev_id` to `fun60ProIDs`, or to the list in the snippet.
+>
+> Start with the commands that only read: `info`, `actuation` and `light`. Check the positions of F, G, H and J with `fun60ctl keys` before you run `fnkeys`.
+
 ## Commands
 
 ```
@@ -365,36 +375,21 @@ While it's on, the board pushes input report ID 5 every time a key moves about 0
 
 The virtual pad comes from the ViGEmBus driver. `fun60ctl` talks to it directly with `DeviceIoControl`, the same IOCTLs [ViGEmClient](https://github.com/nefarius/ViGEmClient) uses, so no DLL is needed.
 
-## Hardware results
+### Over the dongle
 
-Tested on a FUN60 Pro, `dev_id` 2785, firmware v407, on macOS. The table shows macOS timings.
+- The dongle is `3151:5026`, with its own vendor interface. It passes writes to the keyboard unchanged.
+- The keyboard never relays a reply to a write. So `fun60ctl` confirms each write with a read, repeated until the board reports the new state. It waits 50 ms first, because a frame sent right after the write replaces it in the dongle before it goes out.
+- Without `FC`, the dongle answers `GET_REPORT` with its own status frame, for example `00 64 64 00 01 01 01 7B`, or with the previous reply.
+- A sleeping board doesn't answer until you press a key. After 1 s without a reply, `fun60ctl` says the keyboard didn't answer.
 
-On Windows, every command works over the cable and the dongle, and the PowerToys shortcuts work. `info` took ~60 ms wired and ~125 ms over the dongle, `actuation 2` ~250 ms and `light 1` ~330 ms over the dongle.
+### On Windows
 
-| Test | Wired | 2.4 GHz dongle |
-|---|---|---|
-| `info` | works, ~60 ms | works, ~75–220 ms |
-| `actuation` (read) | works, ~60 ms | works, ~75–300 ms |
-| `actuation <n>` | works, ~160 ms, confirmed by read-back | works, ~210–360 ms, confirmed by read-back |
-| `actuation next` | works | works, ~290–360 ms |
-| `light` (read) | works, ~70 ms | works, ~90 ms |
-| `light <n>`, `light next` | works, ~220 ms, confirmed by read-back | works, ~290 ms, confirmed by read-back |
+The vendor config interface is its own device (`MI_02`, page `0xFFFF`, usage 2). Interface 1 also has a page `0xFFFF` collection, but with usage 1, so `openBoard` skips it.
+Windows hidapi returns the report ID as the first byte of a read (`00 8F …`). The reply parser handles both layouts.
 
-- `SET_PROFILE` (`0x04`) is the actuation layer. Layer 2 was set to 0.55 mm in the vendor app. After `actuation 2`, keys triggered at 0.55 mm and the app showed layer 2 active.
-- Fn+F/G/H/J switch layers 1–4 once the keys are written to the Fn layers. Firmware v407 ships them empty.
-- The key map is stored per actuation layer too. With Win and Alt swapped in the app on layer 4 only, `actuation 4` and `actuation 1` switch between the two orders.
-- The OS mode can't be set from software over the cable. `GET_KBOPTION` (`0x89`) returns it in byte 1 (0 = Windows, 1 = Mac). `SET_KBOPTION` (`0x09`) with 1 there is echoed, but the board still reports 0 about 0.1 s later. [monsgeek-akko-linux](https://github.com/echtzeit-solutions/monsgeek-akko-linux) notes the same on another board. The manual's Fn+O shortcut does nothing on this one.
-- The backlight blinks once on a switch, the same as a switch from the app.
-- The dongle shows up as PID `0x5026` ("MonsGeek 2.4G Wireless Keyboard"), not the `0x5038` in ry5088-flasher's hardware notes. It has its own vendor interface (page `0xFFFF`, usage 2).
-- Writes pass through the dongle unchanged. The vendor app sends the same `04 <layer>` frame over the dongle as over the cable.
-- Without `FC`, the dongle answers `GET_REPORT` with its own status frame, for example `00 64 64 00 01 01 01 7B`, or with the previous reply. The second byte (`0x64` = 100) is probably the battery level.
-- The keyboard never relays a reply to a write over the dongle. So `fun60ctl` confirms it with a read (`GET_PROFILE` or `GET_LED`), repeated until the board reports the new state. A frame sent right after the write replaces it in the dongle before it goes out, so the read-back waits 50 ms first.
-- A `GET_PROFILE` reply for layer 1 is byte for byte the request (`84 00 … 7B`), because the layer byte is `00`. It is still a real reply: on layer 2 it comes back as `84 01 …`.
-- The radio link varies. Back-to-back reads usually take ~75 ms. With a poor link or right after the board has been idle, a reply can take up to a second or get lost. When no reply arrives within 1 s, `fun60ctl` says the keyboard didn't answer. A sleeping board doesn't answer until you press a key.
-- The vendor app polls the dongle status every 2 s with an `F7` frame (no checksum). Before a switch it sends `FE 40` (no checksum). The keyboard announces a new layer with input report ID 5: `0F <layer 0-3>`. `fun60ctl` uses none of these.
-- The `FC` step was found by capturing the vendor web app ([app.monsgeek.com](https://app.monsgeek.com)) in Chrome. A DevTools snippet wrapped `HIDDevice.sendFeatureReport` and `receiveFeatureReport` to log every frame while the app loaded a config.
+### OS mode can't be set
 
-- On Windows the vendor config interface is its own device (`MI_02`, page `0xFFFF`, usage 2), on the cable and on the dongle. Interface 1 also has a page `0xFFFF` collection, but with usage 1, so `openBoard` skips it. Windows hidapi returns the report ID as the first byte of a read (`00 8F …`); the reply parser handles both layouts.
+`GET_KBOPTION` (`0x89`) returns the OS mode in byte 1: 0 is Windows, 1 is Mac. `SET_KBOPTION` (`0x09`) is echoed, but over the cable the board still reports the old mode about 0.1 s later. The manual's Fn+O shortcut does nothing on this board either. That's why the Win/Mac switch above uses an actuation layer.
 
 ### Bluetooth isn't supported
 
