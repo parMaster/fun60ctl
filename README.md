@@ -24,7 +24,27 @@ fun60ctl gamepad <config>   # key depth as a virtual Xbox 360 pad (Windows, cabl
 
 Flags: `-v` prints HID interfaces, raw reports and timings. `-dongle` forces the 2.4 GHz dongle. `-force` skips the FUN60 Pro `dev_id` check.
 
-The board has 5 custom lighting layers, which Fn+/ cycles. Fn+Enter switches to the built-in lighting modes, and no key switches back. `light <1-5>` does.
+## The three kinds of layers
+
+The board has three separate sets of layers. You edit all of them in the vendor app, [app.monsgeek.com](https://app.monsgeek.com), in Chrome.
+
+| Layers | What they hold | How to switch |
+|---|---|---|
+| 4 actuation layers | everything in the app's Configuration tab: Remap (what each key types, not the Fn shortcuts), the magnetic switch settings, and other settings such as the polling rate | `fun60ctl actuation <1-4>`; the stock firmware dropped Fn+F/G/H/J |
+| 2 Fn layers | what Fn+key does | RAlt+Space cycles them |
+| 5 custom lighting layers | your own lighting | Fn+/ cycles them, or `fun60ctl light <1-5>` |
+
+Fn+Enter switches from the custom lighting layers to the built-in lighting modes, and no key switches back. `light <1-5>` does.
+
+### Switch between Windows and Mac without the physical switch
+
+Each actuation layer has its own Remap, so one layer can hold the Mac key order:
+
+1. In the app's Configuration tab, pick layer 4.
+2. In Remap, set the left Win key to Alt, and the left Alt key to Win.
+3. Run `fun60ctl actuation 4` for the Mac order, and `fun60ctl actuation 1` for the Windows order. Both can go on a hotkey, as below.
+
+Leave the physical switch where it is. The layer's magnetic switch settings change along with the keys, so set layer 4's to what you want on the Mac. The Fn shortcuts don't change.
 
 ## Install
 
@@ -258,6 +278,8 @@ On Windows, every command works over the cable and the dongle, and the PowerToys
 | `light <n>`, `light next` | works, ~220 ms, confirmed by read-back | works, ~290 ms, confirmed by read-back |
 
 - `SET_PROFILE` (`0x04`) is the actuation layer. Layer 2 was set to 0.55 mm in the vendor app. After `actuation 2`, keys triggered at 0.55 mm and the app showed layer 2 active.
+- The key map is stored per actuation layer too. With Win and Alt swapped in the app on layer 4 only, `actuation 4` and `actuation 1` switch between the two orders.
+- The OS mode can't be set from software over the cable. `GET_KBOPTION` (`0x89`) returns it in byte 1 (0 = Windows, 1 = Mac). `SET_KBOPTION` (`0x09`) with 1 there is echoed, but the board still reports 0 about 0.1 s later. [monsgeek-akko-linux](https://github.com/echtzeit-solutions/monsgeek-akko-linux) notes the same on another board. The manual's Fn+O shortcut does nothing on this one.
 - The backlight blinks once on a switch, the same as a switch from the app.
 - The dongle shows up as PID `0x5026` ("MonsGeek 2.4G Wireless Keyboard"), not the `0x5038` in ry5088-flasher's hardware notes. It has its own vendor interface (page `0xFFFF`, usage 2).
 - Writes pass through the dongle unchanged. The vendor app sends the same `04 <layer>` frame over the dongle as over the cable.
