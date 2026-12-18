@@ -99,45 +99,82 @@ func cmdFnKeys(b board) error {
 	return nil
 }
 
-// readFnKey reads the action of one key on a Fn layer. The reply is bare table
-// data with no opcode echo, so nothing in it tells a stale reply from a fresh
-// one. Two equal reads in a row do: the second can't be older than the first request.
+// readFnKey reads the action of one key on a Fn layer.
 func (b board) readFnKey(layer, key byte) (proto.Action, error) {
-	// GET_INFOR does echo its opcode, which shows whether this platform
-	// keeps the report ID in front of the data.
-	info, err := b.transact(proto.GetInfo())
+	frame, off := proto.GetFnPage(layer, key)
+	return b.readAction(frame, off)
+}
+
+// readAction reads one key's action from a table page, of a Fn layer or of
+// an actuation layer's Remap.
+func (b board) readAction(frame [proto.ReportLen]byte, off int) (proto.Action, error) {
+	skip, err := b.replySkip()
 	if err != nil {
 		return proto.Action{}, err
 	}
-	if _, err := proto.ParseInfo(info); err != nil {
+	page, err := b.readPage(frame, skip)
+	if err != nil {
 		return proto.Action{}, err
 	}
-	skip := 0
-	if info[0] != proto.OpGetInfo {
-		skip = 1
+	return proto.Action(page[off : off+4]), nil
+}
+
+// replySkip tells whether this platform keeps the report ID in front of a
+// reply. Table pages carry no opcode echo to show it, but GET_INFOR does.
+func (b board) replySkip() (int, error) {
+	info, err := b.transact(proto.GetInfo())
+	if err != nil {
+		return 0, err
 	}
-	frame, off := proto.GetFnPage(layer, key)
+	if _, err := proto.ParseInfo(info); err != nil {
+		return 0, err
+	}
+	if info[0] != proto.OpGetInfo {
+		return 1, nil
+	}
+	return 0, nil
+}
+
+// readPage reads one 64-byte table page. The reply is bare table data with no
+// opcode echo, so nothing in it tells a stale reply from a fresh one. Two equal
+// reads in a row do: the second can't be older than the first request.
+// Over the dongle, each read fetches the reply with FC. An early FC yields
+// zeros, so an all-zero page counts as no reply yet. That rules out reading
+// an all-empty page over the dongle, which a Remap page with keys never is.
+func (b board) readPage(frame [proto.ReportLen]byte, skip int) ([]byte, error) {
 	var last []byte
 	for t0 := time.Now(); time.Since(t0) < replyTimeout; {
 		if err := b.send(frame); err != nil {
-			return proto.Action{}, err
+			return nil, err
 		}
 		time.Sleep(replyDelay)
+		if b.isDongle() {
+			if err := b.send(proto.FetchReply()); err != nil {
+				return nil, err
+			}
+			time.Sleep(fetchDelay)
+		}
 		in := make([]byte, 1+proto.ReportLen)
 		n, err := b.dev.GetFeatureReport(in)
 		if err != nil {
-			return proto.Action{}, fmt.Errorf("read reply to 0x%02X: %w", frame[0], err)
+			return nil, fmt.Errorf("read reply to 0x%02X: %w", frame[0], err)
 		}
 		page := in[:n]
 		debugf("recv % X", page)
 		if len(page) < skip+proto.ReportLen {
-			return proto.Action{}, fmt.Errorf("%w: Fn page is only %d bytes", proto.ErrBadReply, len(page))
+			return nil, fmt.Errorf("%w: table page is only %d bytes", proto.ErrBadReply, len(page))
 		}
 		page = page[skip : skip+proto.ReportLen]
+		if b.isDongle() && bytes.Count(page, []byte{0}) == len(page) {
+			continue
+		}
 		if bytes.Equal(page, last) {
-			return proto.Action(page[off : off+4]), nil
+			return page, nil
 		}
 		last = page
 	}
-	return proto.Action{}, errors.New("the board's Fn keys read differently each time; close the vendor app and try again")
+	if b.isDongle() {
+		return nil, errNoAnswer
+	}
+	return nil, errors.New("the board's key table reads differently each time; close the vendor app and try again")
 }

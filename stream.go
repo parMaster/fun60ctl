@@ -22,8 +22,8 @@ const (
 	readTimeout  = 100 * time.Millisecond // how long a reader blocks before checking for stop
 )
 
-// errNeedCable: the board offers depth streaming only over the USB cable.
-var errNeedCable = errors.New("key depth streams only over the USB cable; connect the cable and leave out -dongle")
+// errNeedCable: gamepad hasn't been tried over the dongle yet, though depth streams there too.
+var errNeedCable = errors.New("gamepad works only over the USB cable for now; connect the cable and leave out -dongle")
 
 // reader is the part of *hid.Device that reads input reports, so tests can fake it.
 type reader interface {
@@ -43,17 +43,20 @@ type depthStream struct {
 	alive   atomic.Int32 // readers still running; the stream fails when the last one does
 }
 
-// Depth reports arrive on interface 1, in the vendor collection with usage 1.
-// The command interface is the vendor collection with usage 2.
-func isDepthCandidate(info *hid.DeviceInfo) bool {
-	return info.ProductID == pidWired && info.UsagePage == vendorPage && info.Usage == 1
+// Depth reports arrive on interface 1, in the vendor collection with usage 1,
+// both on the cable and on the dongle. The command interface is the vendor
+// collection with usage 2.
+func isDepthCandidate(info *hid.DeviceInfo, pid uint16) bool {
+	return info.ProductID == pid && info.UsagePage == vendorPage && info.Usage == 1
 }
 
-func openDepthStream() (*depthStream, error) {
+// openDepthStream listens on the depth collections of the board's own PID,
+// so a cable and a dongle plugged in together don't mix their reports.
+func openDepthStream(pid uint16) (*depthStream, error) {
 	var readers []reader
 	var paths []string
-	err := hid.Enumerate(vid, pidWired, func(info *hid.DeviceInfo) error {
-		if !isDepthCandidate(info) || slices.Contains(paths, info.Path) {
+	err := hid.Enumerate(vid, pid, func(info *hid.DeviceInfo) error {
+		if !isDepthCandidate(info, pid) || slices.Contains(paths, info.Path) {
 			return nil
 		}
 		dev, err := hid.OpenPath(info.Path)
@@ -141,6 +144,8 @@ func (s *depthStream) Close() {
 // startStreaming turns depth streaming on. "Off" goes first, in case an
 // earlier run crashed with streaming on. The returned func turns it off;
 // call it on every exit, because the board streams until told to stop.
+// The dongle gets "off" twice, because the radio can drop a frame and no
+// reply tells whether it arrived.
 func startStreaming(b board) (func(), error) {
 	if err := b.send(proto.StreamDepth(false)); err != nil {
 		return nil, err
@@ -150,8 +155,13 @@ func startStreaming(b board) (func(), error) {
 		return nil, err
 	}
 	return func() {
-		if err := b.send(proto.StreamDepth(false)); err != nil {
-			fmt.Fprintln(os.Stderr, "fun60ctl: couldn't turn depth streaming off; run fun60ctl keys and press Ctrl+C, or replug the cable:", err)
+		err := b.send(proto.StreamDepth(false))
+		if err == nil && b.isDongle() {
+			time.Sleep(replyDelay)
+			err = b.send(proto.StreamDepth(false))
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "fun60ctl: couldn't turn depth streaming off; run fun60ctl keys and press Ctrl+C, or replug the keyboard:", err)
 		}
 	}, nil
 }
@@ -161,16 +171,13 @@ func startStreaming(b board) (func(), error) {
 // until Ctrl+C, the console window closing (SIGTERM on Windows), or an error,
 // and turns streaming off on the way out.
 func streamDepth(b board, onDepth func(proto.Depth), onTick func(time.Duration) error) error {
-	if b.isDongle() {
-		return errNeedCable
-	}
 	if err := checkModel(b); err != nil {
 		return err
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	s, err := openDepthStream()
+	s, err := openDepthStream(b.info.ProductID)
 	if err != nil {
 		return err
 	}

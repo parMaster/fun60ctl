@@ -215,3 +215,45 @@ func TestFnKeyFrames(t *testing.T) {
 		t.Errorf("set: % X, want % X", f[:12], want)
 	}
 }
+
+func TestKeyFramesMatchVendorApp(t *testing.T) {
+	// RAlt is key 0x41: byte 260 of the table, so page 4, offset 4.
+	f, off := GetKeyPage(3, 0x41)
+	if want := []byte{0x8A, 3, 0xFF, 4, 0, 0, 0, 0x6F}; string(f[:8]) != string(want) || off != 4 {
+		t.Errorf("get: % X offset %d, want % X offset 4", f[:8], off, want)
+	}
+	// Captured from the vendor app: RAlt on layer 4 mapped to "Win" (0xE3) and to "A" (0x04).
+	for u, want := range map[byte][]byte{
+		0xE3: {0x0A, 3, 0x41, 0, 0, 1, 0, 0xB0, 0, 0xE3, 0, 0},
+		0x04: {0x0A, 3, 0x41, 0, 0, 1, 0, 0xB0, 0, 0x04, 0, 0},
+	} {
+		f := SetKey(3, 0x41, u)
+		if string(f[:12]) != string(want) {
+			t.Errorf("set 0x%02X: % X, want % X", u, f[:12], want)
+		}
+		for _, b := range f[12:] {
+			if b != 0 {
+				t.Fatalf("set 0x%02X: bytes after the action aren't zero: % X", u, f[12:])
+			}
+		}
+	}
+}
+
+func TestKeyUsage(t *testing.T) {
+	for _, c := range []struct {
+		in   Action
+		want byte
+		ok   bool
+	}{
+		{Action{0, 0, 0xE6, 0}, 0xE6, true}, // stock
+		{Action{0, 0xE7, 0, 0}, 0xE7, true}, // remapped by the app
+		{Action{0x0A, 1, 0, 0}, 0, false},   // the Fn key
+		{Action{}, 0, false},                // empty
+		{Action{0, 0xE1, 0x04, 0}, 0, false},
+	} {
+		got, ok := KeyUsage(c.in)
+		if got != c.want || ok != c.ok {
+			t.Errorf("KeyUsage(% X) = 0x%02X, %v; want 0x%02X, %v", c.in, got, ok, c.want, c.ok)
+		}
+	}
+}

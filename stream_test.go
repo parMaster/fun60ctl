@@ -65,8 +65,36 @@ func TestStartStreamingSendsOffOnThenOff(t *testing.T) {
 	}
 }
 
-func TestStreamDepthRefusesDongle(t *testing.T) {
-	err := streamDepth(dongleBoard(&fakeDongle{}), func(proto.Depth) {}, func(time.Duration) error { return nil })
+func TestStartStreamingOverDongleSendsOffTwice(t *testing.T) {
+	f := &fakeDongle{}
+	stop, err := startStreaming(dongleBoard(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop()
+	if want := []byte{proto.OpDepth, proto.OpDepth, proto.OpDepth, proto.OpDepth}; string(f.sent) != string(want) {
+		t.Fatalf("sent % X, want off, on, off, off", f.sent)
+	}
+}
+
+func TestDepthCandidateMatchesTheBoardsLink(t *testing.T) {
+	depth := func(pid uint16) *hid.DeviceInfo {
+		return &hid.DeviceInfo{ProductID: pid, UsagePage: vendorPage, Usage: 1}
+	}
+	cmd := &hid.DeviceInfo{ProductID: dongleIDs[0], UsagePage: vendorPage, Usage: vendorUsage}
+	if !isDepthCandidate(depth(dongleIDs[0]), dongleIDs[0]) {
+		t.Error("the dongle's depth collection isn't a candidate over the dongle")
+	}
+	if isDepthCandidate(depth(pidWired), dongleIDs[0]) {
+		t.Error("the cable's depth collection is a candidate over the dongle")
+	}
+	if isDepthCandidate(cmd, dongleIDs[0]) {
+		t.Error("the command collection is a depth candidate")
+	}
+}
+
+func TestGamepadRefusesDongle(t *testing.T) {
+	err := cmdGamepad(dongleBoard(&fakeDongle{}), "pad.conf", nil)
 	if !errors.Is(err, errNeedCable) {
 		t.Fatalf("err = %v, want errNeedCable", err)
 	}

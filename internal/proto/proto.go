@@ -19,6 +19,8 @@ const (
 	OpGetLED     byte = 0x87
 	OpSetFn      byte = 0x10
 	OpGetFn      byte = 0x90
+	OpSetKeys    byte = 0x0A // SET_KEYMATRIX: one key of an actuation layer's Remap
+	OpGetKeys    byte = 0x8A // GET_KEYMATRIX
 	OpFetchReply byte = 0xFC
 	OpDepth      byte = 0x1B // depth streaming: the on/off command and each pushed depth report
 )
@@ -236,4 +238,41 @@ func SetFnKey(layer, key byte, a Action) [ReportLen]byte {
 	r := Frame(OpSetFn, 0, layer, key)
 	copy(r[8:], a[:])
 	return r
+}
+
+// GetKeyPage asks for the page of an actuation layer's Remap that holds key,
+// and returns the key's offset in it. Like a Fn page, the reply is 16 actions
+// with no opcode echo.
+func GetKeyPage(layer, key byte) (frame [ReportLen]byte, offset int) {
+	pos := int(key) * 4
+	return Frame(OpGetKeys, layer, 0xFF, byte(pos/ReportLen)), pos % ReportLen
+}
+
+// SetKey makes key on an actuation layer (0-based) send the HID usage u. It
+// copies the vendor app's frame byte for byte, including the 1 in byte 5,
+// whose meaning is unknown.
+func SetKey(layer, key, u byte) [ReportLen]byte {
+	r := Frame(OpSetKeys, layer, key, 0, 0, 1)
+	a := KeyAction(u)
+	copy(r[8:], a[:])
+	return r
+}
+
+// KeyAction is a key that sends HID usage u. The vendor app puts u in
+// byte 1, for modifiers and other keys alike.
+func KeyAction(u byte) Action { return Action{0, u, 0, 0} }
+
+// KeyUsage returns the HID usage a key action sends, and false for any other
+// action. Stock keys hold the usage in byte 2, and keys the vendor app
+// remapped hold it in byte 1.
+func KeyUsage(a Action) (byte, bool) {
+	switch {
+	case a[0] != 0 || a[3] != 0:
+		return 0, false
+	case a[1] != 0 && a[2] == 0:
+		return a[1], true
+	case a[1] == 0 && a[2] != 0:
+		return a[2], true
+	}
+	return 0, false
 }

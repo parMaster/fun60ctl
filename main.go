@@ -35,7 +35,12 @@ commands:
   light <1-5>        select that custom lighting layer
   light next         select the next custom lighting layer, wrapping 5 -> 1
   fnkeys             put Fn+F/G/H/J (layers 1-4) and Fn+K (custom lighting) on the board (cable only)
-  keys               print each key's code and depth as you press it (cable only)
+  keys               print each key's code and depth as you press it
+  remap <1-4>        show what every key sends on that actuation layer
+  remap <1-4> <key>  show what a key sends on that actuation layer
+  remap <1-4> <key> <target>
+                     make the key send target on that layer (key names come from keys)
+  remap list         list the targets by name
   gamepad <config>   turn key depth into virtual Xbox 360 or DS4 pads (Windows, cable only)
 
 flags:
@@ -78,10 +83,23 @@ func run(args []string) error {
 	cmd := args0(args)
 	count, layered := counts[cmd]
 	validCmd := (len(args) == 1 && (cmd == "info" || cmd == "keys" || cmd == "fnkeys" || layered)) ||
-		(len(args) == 2 && (layered || cmd == "gamepad"))
+		(len(args) == 2 && (layered || cmd == "gamepad")) ||
+		(cmd == "remap" && len(args) >= 2 && len(args) <= 4)
 	if !validCmd {
 		flag.Usage()
 		os.Exit(2)
+	}
+	var remap remapArgs
+	if cmd == "remap" {
+		if args[1] == "list" {
+			cmdRemapList()
+			return nil
+		}
+		r, err := parseRemap(args[1:])
+		if err != nil {
+			return err
+		}
+		remap = r
 	}
 	// Long-running commands say which build is running. The others print only
 	// their answer, so scripts can read it.
@@ -122,6 +140,8 @@ func run(args []string) error {
 		return cmdKeys(b)
 	case cmd == "fnkeys":
 		return cmdFnKeys(b)
+	case cmd == "remap":
+		return cmdRemap(b, remap)
 	case cmd == "gamepad":
 		return cmdGamepad(b, args[1], cfg)
 	case args[0] == "light" && len(args) == 1:

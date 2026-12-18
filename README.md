@@ -1,5 +1,7 @@
 # fun60ctl
 
+![MonsGeek FUN60 Pro, a white 60% keyboard with RGB lighting](docs/fun60pro.jpg)
+
 Switch the actuation layer (the 4 sets of magnetic-switch settings) on a MonsGeek FUN60 Pro from the command line.
 The stock firmware dropped the Fn+F/G/H/J shortcut. `fun60ctl fnkeys` puts it back on the keyboard itself, with no flashing. It also adds Fn+K, which the board never had: back from the built-in lighting modes to your own lighting.
 The command line does the same switch over the cable in about 160 ms, or over the 2.4 GHz dongle in about 250 ms.
@@ -30,7 +32,11 @@ fun60ctl light              # print the active lighting: "custom 1-5" or "built-
 fun60ctl light <1-5>        # select that custom lighting layer
 fun60ctl light next         # select the next custom layer, wrapping 5 -> 1; from a built-in mode, custom 1
 fun60ctl fnkeys             # put Fn+F/G/H/J (layers 1-4) and Fn+K (custom lighting) on the keyboard (cable only)
-fun60ctl keys               # print each key's code, name and depth as you press it (cable only)
+fun60ctl keys               # print each key's code, name and depth as you press it
+fun60ctl remap <1-4>        # show what every key sends on that actuation layer
+fun60ctl remap <1-4> <key>  # show what a key sends on that actuation layer
+fun60ctl remap <1-4> <key> <target>  # make the key send target on that layer
+fun60ctl remap list         # list the targets by name
 fun60ctl gamepad <config>   # key depth as a virtual Xbox 360 pad (Windows, cable only)
 ```
 
@@ -149,6 +155,32 @@ Each actuation layer has its own Remap, so one layer can hold the Mac key order:
 
 Leave the physical switch where it is. The layer's magnetic switch settings change along with the keys, so set layer 4's to what you want on the Mac. The Fn shortcuts don't change.
 
+The app's Win option always sends Left Win, so the right Alt key can't become Right Cmd there. `remap` can do it:
+
+```
+fun60ctl remap 4 ralt rcmd
+```
+
+### Remap keys the app doesn't offer
+
+`remap` makes one key on one actuation layer send any key code, including ones the app lacks, such as Right Cmd (Right Win).
+
+```
+fun60ctl keys                 # press the key: 0x41  ralt
+fun60ctl actuation            # the active layer: 4
+fun60ctl remap list           # find the target: rcmd  0xE7  Right GUI: Right Cmd on a Mac, Right Win on Windows
+fun60ctl remap 4 ralt rcmd    # layer 4: ralt → rcmd
+fun60ctl remap 4 ralt         # check it any time
+fun60ctl remap 4              # or the whole layer, one key per line
+```
+
+- The key names come from `keys`. They name the physical key, so `ralt` stays `ralt` after a remap.
+- The targets are the standard USB HID key codes. `remap list` shows the ones with names, and any other code works raw, like `0x87`.
+- To undo a remap, map the key to its own name: `remap 4 ralt ralt`. A reset in the app works too.
+- `remap` sets plain keys only. It doesn't do combos, mouse buttons, macros, or the Fn key.
+- If you edit the same key in the app later, the app overwrites it. The app shows a key code it lacks as blank.
+- It works over the cable and the dongle. It reads the key back after each write.
+
 ## Install
 
 With Go installed:
@@ -209,7 +241,7 @@ Use the full path to the `.exe`. Shortcuts for `light <1-5>` work the same way.
 
 `fun60ctl gamepad <config>` reads how deep each key is pressed and feeds a virtual Xbox 360 pad.
 Games see the pad like a real one, with analog sticks, triggers and every button.
-It works over the USB cable only, because the board streams key depth only there.
+It works over the USB cable only for now. The board streams key depth over the dongle too, but `gamepad` hasn't been tried there.
 
 1. Install the [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver once. It's the driver that provides the virtual pad.
 2. Write a config, or start from an example: [`examples/msfs.conf`](examples/msfs.conf) for Microsoft Flight Simulator, [`examples/ksp.conf`](examples/ksp.conf) for Kerbal Space Program, or [`examples/full.conf`](examples/full.conf), which lists every control and option to cut down to what you need.
@@ -357,7 +389,10 @@ dongle:  cmd → 50 ms → FC → 20 ms → GET_REPORT = reply, or zeros → rep
 
 - `os` is 0 for Windows and 1 for Mac. The key is its matrix position, as in the depth reports below.
 - The action `08 00 04 <layer 0-3>` switches the actuation layer. `0D 06 00 00` goes from a built-in lighting mode back to the custom lighting layers. `00 00 00 00` is an empty key.
-- `GET_KEYMATRIX` (`8A <layer 0-3> FF <page> 00`) reads each actuation layer's Remap in the same format.
+- `GET_KEYMATRIX` (`8A <layer 0-3> FF <page>`) reads each actuation layer's Remap in the same format.
+- `SET_KEYMATRIX` (`0A <layer 0-3> <key> 00 00 01 00 <sum>  <4-byte action>`) writes one key of it. The `01` is copied from the vendor app, and its meaning is unknown. The board gives no reply.
+- A Remap action that sends a key code is `00 <code> 00 00` when the app wrote it, and `00 00 <code> 00` in stock firmware. Both work. The code is a HID usage from the Keyboard page, so `00 E7 00 00` sends Right GUI.
+- Over the dongle, the tables read the same way after an `FC`, so `remap` works there.
 - The action codes come from [monsgeek-akko-linux](https://github.com/echtzeit-solutions/monsgeek-akko-linux).
 
 ### Key depth
@@ -375,7 +410,7 @@ While it's on, the board pushes input report ID 5 every time a key moves about 0
 - Typing keeps working while streaming is on.
 - The board keeps streaming after the host goes away, until it gets `1B 00`. `keys` and `gamepad` send `1B 00` before `1B 01` on start, and `1B 00` on exit.
 - Report ID 5 also carries the layer announcement `0F <layer>`, so only reports starting with `1B` are depth.
-- The vendor web app's "simulation" mode uses this stream. It's offered over the cable only.
+- The vendor web app's "simulation" mode uses this stream. The app offers it over the cable only, but the stream works over the dongle too. There it arrives on the dongle's own interface 1, in the same vendor collection.
 
 The virtual pad comes from the ViGEmBus driver. `fun60ctl` talks to it directly with `DeviceIoControl`, the same IOCTLs [ViGEmClient](https://github.com/nefarius/ViGEmClient) uses, so no DLL is needed.
 
