@@ -3,10 +3,9 @@
 ![MonsGeek FUN60 Pro, a white 60% keyboard with RGB lighting](docs/fun60pro.jpg)
 
 Switch the actuation layer (the 4 sets of magnetic-switch settings) on a MonsGeek FUN60 Pro from the command line.
-The stock firmware dropped the Fn+F/G/H/J shortcut. `fun60ctl fnkeys` puts it back on the keyboard itself, with no flashing. It also adds Fn+K, which the board never had: back from the built-in lighting modes to your own lighting.
-The command line does the same switch over the cable in about 160 ms, or over the 2.4 GHz dongle in about 250 ms.
-It can also bring back your custom lighting layers after Fn+Enter has switched the board to the built-in lighting modes.
-On Windows, it can turn how deep you press keys into a virtual Xbox 360 pad, for analog stick, rudder, throttle and brakes in a flight sim.
+The stock firmware dropped the ***Fn+F/G/H/J*** shortcut. `fun60ctl fnkeys` puts it back on the keyboard itself, with no flashing. It also adds **Fn+K**, which the board never had: back from the built-in lighting modes to your own lighting.
+It can also bring back your custom lighting layers after **Fn+Enter** has switched the board to the built-in lighting modes.
+On Windows, it can turn how deep you press keys into a virtual Xbox 360 or DualShock 4 pad, for analog stick, rudder, throttle and brakes in a flight sim.
 A hotkey tool like Karabiner or PowerToys can call it.
 
 It talks to the stock firmware. Nothing gets flashed.
@@ -24,27 +23,27 @@ It talks to the stock firmware. Nothing gets flashed.
 ## Commands
 
 ```
-fun60ctl info               # VID:PID, wired/dongle, dev_id, firmware
-fun60ctl actuation          # print the active actuation layer (1-4)
-fun60ctl actuation <1-4>    # switch to that layer
-fun60ctl actuation next     # switch to the next layer, wrapping 4 -> 1
-fun60ctl light              # print the active lighting: "custom 1-5" or "built-in mode N"
-fun60ctl light <1-5>        # select that custom lighting layer
-fun60ctl light next         # select the next custom layer, wrapping 5 -> 1; from a built-in mode, custom 1
-fun60ctl fnkeys             # put Fn+F/G/H/J (layers 1-4) and Fn+K (custom lighting) on the keyboard (cable only)
-fun60ctl keys               # print each key's code, name and depth as you press it
-fun60ctl remap <1-4>        # show what every key sends on that actuation layer
-fun60ctl remap <1-4> <key>  # show what a key sends on that actuation layer
+fun60ctl info                        # VID:PID, wired/dongle, dev_id, firmware
+fun60ctl actuation                   # print the active actuation layer (1-4)
+fun60ctl actuation <1-4>             # switch to that layer
+fun60ctl actuation next              # switch to the next layer, wrapping 4 -> 1
+fun60ctl light                       # print the active lighting: "custom 1-5" or "built-in mode N"
+fun60ctl light <1-5>                 # select that custom lighting layer
+fun60ctl light next                  # select the next custom layer, wrapping 5 -> 1; from a built-in mode, custom 1
+fun60ctl fnkeys                      # put Fn+F/G/H/J (layers 1-4) and Fn+K (custom lighting) on the keyboard (cable only)
+fun60ctl keys                        # print each key's code, name and depth as you press it
+fun60ctl remap <1-4>                 # show what every key sends on that actuation layer
+fun60ctl remap <1-4> <key>           # show what a key sends on that actuation layer
 fun60ctl remap <1-4> <key> <target>  # make the key send target on that layer
-fun60ctl remap list         # list the targets by name
-fun60ctl gamepad <config>   # key depth as a virtual Xbox 360 pad (Windows, cable only)
+fun60ctl remap list                  # list the targets by name
+fun60ctl gamepad <config>            # key depth as a virtual Xbox 360 pad (Windows, cable only)
 ```
 
 Flags: `-v` prints HID interfaces, raw reports and timings. `-dongle` forces the 2.4 GHz dongle. `-force` skips the FUN60 Pro `dev_id` check.
 
 ## Get Fn+F/G/H/J back
 
-The manual promises Fn+F/G/H/J for actuation layers 1–4. Recent stock firmware still knows the action, but leaves those keys empty, and the vendor app doesn't offer it.
+The manual promises **Fn+F/G/H/J** for actuation layers 1–4. Recent stock firmware still knows the action, but leaves those keys empty, and the vendor app doesn't offer it.
 Connect the cable, close the vendor app, and run this once:
 
 ```
@@ -61,7 +60,7 @@ Fn+K → back to your custom lighting
 
 Fn+K isn't in the manual. Fn+Enter takes you to the built-in lighting modes, and the stock firmware has an action that goes back to the custom layer you left, but no key for it. K was free, and it's next to J.
 
-- The keyboard does the switch itself, so it needs no software on the computer afterwards.
+- The keyboard does the switch itself, so it needs **no software on the computer** afterwards.
 - It writes both Fn layers, and changes only these five keys. If one of them already does something else, it stops and changes nothing.
 - The vendor app then shows F, G, H and J as "Switch to Profile 1" to "4". Profile is its name for an actuation layer. K shows as "System key", like the factory shortcuts, and the app won't let you rebind it.
 - If a reset or a firmware update clears the keys, run it again.
@@ -153,7 +152,7 @@ Each actuation layer has its own Remap, so one layer can hold the Mac key order:
 2. In Remap, set the left Win key to Alt, and the left Alt key to Win.
 3. Run `fun60ctl fnkeys` once. Then Fn+J gives the Mac order, and Fn+F the Windows order.
 
-Leave the physical switch where it is. The layer's magnetic switch settings change along with the keys, so set layer 4's to what you want on the Mac. The Fn shortcuts don't change.
+Leave the physical switch in Win position. The layer's magnetic switch settings change along with the keys, so set layer 4's to what you want on the Mac. The Fn shortcuts don't change.
 
 The app's Win option always sends Left Win, so the right Alt key can't become Right Cmd there. `remap` can do it:
 
@@ -239,7 +238,7 @@ Use the full path to the `.exe`. Shortcuts for `light <1-5>` work the same way.
 
 ## Analog keys as a gamepad (Windows)
 
-`fun60ctl gamepad <config>` reads how deep each key is pressed and feeds a virtual Xbox 360 pad.
+`fun60ctl gamepad <config>` reads how deep each key is pressed and feeds a virtual Xbox 360 or DualShock 4 pad.
 Games see the pad like a real one, with analog sticks, triggers and every button.
 It works over the USB cable only for now. The board streams key depth over the dongle too, but `gamepad` hasn't been tried there.
 
@@ -261,14 +260,14 @@ The example also lists every other pad control, commented out: the right stick's
 Uncomment the ones you need and pick your keys.
 
 ```
-left_x  = a d          # a key pair is one axis: negative key, positive key
+left_x  = a d                             # a key pair is one axis: negative key, positive key
 left_y  = s w
 right_x = q e
-left_trigger  = space                          # press depth sets the trigger
-right_y = throttle rshift rctrl rate=25        # up key, down key, % per second at a full press
-deadzone = 0.2         # mm of travel ignored at the top
-full     = 3.4         # mm where an output reaches 100%
-curve    = 1.0         # output = input^curve
+left_trigger  = space                    # press depth sets the trigger
+right_y = throttle rshift rctrl rate=25  # up key, down key, % per second at a full press
+deadzone = 0.2                           # mm of travel ignored at the top
+full     = 3.4                           # mm where an output reaches 100%
+curve    = 1.0                           # output = input^curve
 ```
 
 - Outputs: `left_x`, `left_y`, `right_x`, `right_y` take two keys. `left_trigger`, `right_trigger` take one key. Any of them can instead be `throttle <up> <down> [rate=N]`. Unmapped outputs stay at zero.
