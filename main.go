@@ -34,7 +34,9 @@ commands:
   light              show the active lighting (custom 1-5, or a built-in mode)
   light <1-5>        select that custom lighting layer
   light next         select the next custom lighting layer, wrapping 5 -> 1
-  fnkeys             put Fn+F/G/H/J (layers 1-4) and Fn+K (custom lighting) on the board (cable only)
+  fnkeys             put Fn+F/G/H/J (layers 1-4) and Fn+K (custom lighting) on the board
+  fnmedia            put the Mac media keys on Fn + top row, on Fn layer 2
+  fnmedia off        put F1-F12 back there
   keys               print each key's code and depth as you press it
   remap <1-4>        show what every key sends on that actuation layer
   remap <1-4> <key>  show what a key sends on that actuation layer
@@ -82,7 +84,8 @@ func run(args []string) error {
 	counts := map[string]byte{"actuation": proto.LayerCount, "light": proto.CustomLightCount}
 	cmd := args0(args)
 	count, layered := counts[cmd]
-	validCmd := (len(args) == 1 && (cmd == "info" || cmd == "keys" || cmd == "fnkeys" || layered)) ||
+	validCmd := (len(args) == 1 && (cmd == "info" || cmd == "keys" || cmd == "fnkeys" || cmd == "fnmedia" || layered)) ||
+		(len(args) == 2 && cmd == "fnmedia" && args[1] == "off") ||
 		(len(args) == 2 && (layered || cmd == "gamepad")) ||
 		(cmd == "remap" && len(args) >= 2 && len(args) <= 4)
 	if !validCmd {
@@ -140,6 +143,8 @@ func run(args []string) error {
 		return cmdKeys(b)
 	case cmd == "fnkeys":
 		return cmdFnKeys(b)
+	case cmd == "fnmedia":
+		return cmdFnMedia(b, len(args) == 1)
 	case cmd == "remap":
 		return cmdRemap(b, remap)
 	case cmd == "gamepad":
@@ -232,10 +237,35 @@ func (b board) send(frame [proto.ReportLen]byte) error {
 	out := make([]byte, 1+proto.ReportLen) // byte 0 is report ID 0
 	copy(out[1:], frame[:])
 	debugf("send % X", frame[:9]) // byte 8 holds the SET_LED checksum
-	if _, err := b.dev.SendFeatureReport(out); err != nil {
+	if _, err := retryHID(func() (int, error) { return b.dev.SendFeatureReport(out) }); err != nil {
 		return fmt.Errorf("send 0x%02X: %w", frame[0], err)
 	}
 	return nil
+}
+
+// receive fetches the current reply into in and returns its length.
+func (b board) receive(in []byte) (int, error) {
+	return retryHID(func() (int, error) { return b.dev.GetFeatureReport(in) })
+}
+
+const (
+	hidAttempts   = 4
+	hidRetryDelay = 100 * time.Millisecond
+)
+
+// retryHID repeats a HID call that fails. macOS now and then rejects one with
+// "general error", over the cable and the dongle alike, and the same call goes
+// through a moment later. Every frame sets an absolute state, so sending one
+// twice is safe.
+func retryHID(call func() (int, error)) (int, error) {
+	for i := 1; ; i++ {
+		n, err := call()
+		if err == nil || i == hidAttempts {
+			return n, err
+		}
+		debugf("HID call failed, attempt %d of %d: %v", i, hidAttempts, err)
+		time.Sleep(hidRetryDelay)
+	}
 }
 
 // transact sends one frame and polls until a reply echoes its opcode.
@@ -259,7 +289,7 @@ func (b board) transact(frame [proto.ReportLen]byte) ([]byte, error) {
 			time.Sleep(fetchDelay)
 		}
 		in := make([]byte, 1+proto.ReportLen)
-		n, err := b.dev.GetFeatureReport(in)
+		n, err := b.receive(in)
 		if err != nil {
 			return nil, fmt.Errorf("read reply to 0x%02X: %w", frame[0], err)
 		}

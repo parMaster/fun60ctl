@@ -30,7 +30,9 @@ fun60ctl actuation next              # switch to the next layer, wrapping 4 -> 1
 fun60ctl light                       # print the active lighting: "custom 1-5" or "built-in mode N"
 fun60ctl light <1-5>                 # select that custom lighting layer
 fun60ctl light next                  # select the next custom layer, wrapping 5 -> 1; from a built-in mode, custom 1
-fun60ctl fnkeys                      # put Fn+F/G/H/J (layers 1-4) and Fn+K (custom lighting) on the keyboard (cable only)
+fun60ctl fnkeys                      # put Fn+F/G/H/J (layers 1-4) and Fn+K (custom lighting) on the keyboard
+fun60ctl fnmedia                     # put the Mac media keys on Fn + top row, on Fn layer 2
+fun60ctl fnmedia off                 # put F1-F12 back there
 fun60ctl keys                        # print each key's code, name and depth as you press it
 fun60ctl remap <1-4>                 # show what every key sends on that actuation layer
 fun60ctl remap <1-4> <key>           # show what a key sends on that actuation layer
@@ -44,7 +46,7 @@ Flags: `-v` prints HID interfaces, raw reports and timings. `-dongle` forces the
 ## Get Fn+F/G/H/J back
 
 The manual promises **Fn+F/G/H/J** for actuation layers 1–4. Recent stock firmware still knows the action, but leaves those keys empty, and the vendor app doesn't offer it.
-Connect the cable, close the vendor app, and run this once:
+Close the vendor app and run this once, over the cable or the dongle:
 
 ```
 fun60ctl fnkeys
@@ -139,7 +141,7 @@ The board has three separate sets of layers. You edit all of them in the vendor 
 | Layers | What they hold | How to switch |
 |---|---|---|
 | 4 actuation layers | everything in the app's Configuration tab: Remap (what each key types, not the Fn shortcuts), the magnetic switch settings, and other settings such as the polling rate | `fun60ctl actuation <1-4>`, or Fn+F/G/H/J after `fun60ctl fnkeys` |
-| 2 Fn layers | what Fn+key does | RAlt+Space cycles them |
+| 2 Fn layers | what Fn+key does | Fn+RAlt switches between them |
 | 5 custom lighting layers | your own lighting | Fn+/ cycles them, or `fun60ctl light <1-5>`; Fn+K comes back to them after `fun60ctl fnkeys` |
 
 Fn+Enter switches from the custom lighting layers to the built-in lighting modes, and the stock board has no key that switches back. `light <1-5>` does, and so does Fn+K after `fnkeys`.
@@ -159,6 +161,29 @@ The app's Win option always sends Left Win, so the right Alt key can't become Ri
 ```
 fun60ctl remap 4 ralt rcmd
 ```
+
+### Mac media keys on Fn + top row
+
+With the physical switch in Win position, Fn + top row sends F1-F12. In Mac position it sends media keys. `fnmedia` copies those to Fn layer 2 of the Win position:
+
+```
+fun60ctl fnmedia       # once, over the cable or the dongle
+fun60ctl fnmedia off   # back to F1-F12
+```
+
+| Fn + | Sends |
+|---|---|
+| 1 / 2 | brightness down / up |
+| 3 | Ctrl+Up: Mission Control |
+| 4 | Cmd+Space: Spotlight |
+| 5 / 6 | F5 / F6, as in Mac position |
+| 7 / 8 / 9 | previous / play / next |
+| 0 | mute |
+| - / = | volume down / up |
+
+- **Fn+RAlt** switches between the two Fn layers. Fn layer 1 keeps F1-F12.
+- All 4 actuation layers share the Fn layers, so Fn+J doesn't switch to the media keys by itself.
+- If one of the keys already does something else, it stops and changes nothing.
 
 ### Remap keys the app doesn't offer
 

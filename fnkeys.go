@@ -26,8 +26,6 @@ var fnBinds = []struct {
 // fnWriteDelay lets the board save one Fn key to its flash.
 const fnWriteDelay = 250 * time.Millisecond
 
-var errFnCable = errors.New("fnkeys works only over the USB cable; connect the cable and leave out -dongle")
-
 // fnSlot is one key on one Fn layer, and the action it should hold.
 type fnSlot struct {
 	layer byte // 0-based Fn layer
@@ -53,9 +51,6 @@ func fnSlots() ([]fnSlot, error) {
 // cmdFnKeys writes the fnBinds shortcuts to both Fn layers. It
 // looks at every key before it writes any, and never replaces another action.
 func cmdFnKeys(b board) error {
-	if b.isDongle() {
-		return errFnCable
-	}
 	if err := checkModel(b); err != nil {
 		return err
 	}
@@ -79,16 +74,8 @@ func cmdFnKeys(b board) error {
 		}
 	}
 	for _, s := range missing {
-		if err := b.send(proto.SetFnKey(s.layer, s.key, s.want)); err != nil {
+		if err := b.writeFnSlot(s); err != nil {
 			return err
-		}
-		time.Sleep(fnWriteDelay)
-		got, err := b.readFnKey(s.layer, s.key)
-		if err != nil {
-			return fmt.Errorf("sent, but read-back failed: %w", err)
-		}
-		if got != s.want {
-			return fmt.Errorf("wrote fn+%s on Fn layer %d, but the board reports % X", s.name, s.layer+1, got)
 		}
 	}
 	if len(missing) == 0 {
@@ -97,6 +84,26 @@ func cmdFnKeys(b board) error {
 	}
 	fmt.Println("done: Fn+F/G/H/J for layers 1-4, Fn+K for custom lighting")
 	return nil
+}
+
+// writeFnSlot writes one Fn key and reads it back. Over the dongle it sends a
+// write that didn't land again.
+func (b board) writeFnSlot(s fnSlot) error {
+	var got proto.Action
+	for range writeAttempts(b) {
+		if err := b.send(proto.SetFnKey(s.layer, s.key, s.want)); err != nil {
+			return err
+		}
+		time.Sleep(fnWriteDelay)
+		var err error
+		if got, err = b.readFnKey(s.layer, s.key); err != nil {
+			return fmt.Errorf("sent, but read-back failed: %w", err)
+		}
+		if got == s.want {
+			return nil
+		}
+	}
+	return fmt.Errorf("wrote fn+%s on Fn layer %d, but the board reports % X", s.name, s.layer+1, got)
 }
 
 // readFnKey reads the action of one key on a Fn layer.
@@ -155,7 +162,7 @@ func (b board) readPage(frame [proto.ReportLen]byte, skip int) ([]byte, error) {
 			time.Sleep(fetchDelay)
 		}
 		in := make([]byte, 1+proto.ReportLen)
-		n, err := b.dev.GetFeatureReport(in)
+		n, err := b.receive(in)
 		if err != nil {
 			return nil, fmt.Errorf("read reply to 0x%02X: %w", frame[0], err)
 		}

@@ -84,9 +84,9 @@ func keyLabel(key byte) string {
 	return fmt.Sprintf("0x%02X", key)
 }
 
-// remapAttempts: the radio can drop a write, and nothing replies to one, so
+// writeAttempts: the radio can drop a write, and nothing replies to one, so
 // over the dongle a write that didn't land is sent again.
-func remapAttempts(b board) int {
+func writeAttempts(b board) int {
 	if b.isDongle() {
 		return 3
 	}
@@ -163,7 +163,7 @@ func cmdRemap(b board, r remapArgs) error {
 		return err
 	}
 	got := cur
-	for range remapAttempts(b) {
+	for range writeAttempts(b) {
 		if err := b.send(proto.SetKey(r.layer, r.key, r.target)); err != nil {
 			return err
 		}

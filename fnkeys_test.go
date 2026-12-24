@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
@@ -10,14 +9,18 @@ import (
 	"github.com/parMaster/fun60ctl/internal/proto"
 )
 
-// fakeFn mimics a wired board with two Fn layers of 128 keys.
+// fakeFn mimics a board with two Fn layers of 128 keys, over the cable or the
+// dongle. Over the dongle a reply waits until FC fetches it.
 type fakeFn struct {
-	fn     [2][512]byte
-	buf    []byte
-	bare   bool // the platform drops the report ID from replies
-	stale  int  // how many Fn reads still return the previous reply
-	ignore bool // the board drops writes
-	writes int
+	fn      [2][512]byte
+	buf     []byte
+	pending []byte
+	dongle  bool
+	bare    bool // the platform drops the report ID from replies
+	stale   int  // how many Fn reads still return the previous reply
+	ignore  bool // the board drops every write
+	drop    int  // how many writes the radio loses
+	writes  int
 }
 
 func (f *fakeFn) SendFeatureReport(p []byte) (int, error) {
@@ -34,12 +37,21 @@ func (f *fakeFn) SendFeatureReport(p []byte) (int, error) {
 		copy(out, f.fn[r[2]][int(r[4])*proto.ReportLen:])
 	case proto.OpSetFn:
 		f.writes++
-		if !f.ignore {
+		if f.drop > 0 {
+			f.drop--
+		} else if !f.ignore {
 			copy(f.fn[r[2]][int(r[3])*4:], r[8:12])
 		}
 		return len(p), nil
+	case proto.OpFetchReply:
+		f.buf = f.pending
+		return len(p), nil
 	}
-	f.buf = out
+	if f.dongle {
+		f.pending = out
+	} else {
+		f.buf = out
+	}
 	return len(p), nil
 }
 
@@ -55,6 +67,11 @@ func (f *fakeFn) Close() error { return nil }
 
 func wiredBoard(f *fakeFn) board {
 	return board{dev: f, info: hid.DeviceInfo{ProductID: pidWired}}
+}
+
+func fnDongleBoard(f *fakeFn) board {
+	f.dongle = true
+	return board{dev: f, info: hid.DeviceInfo{ProductID: dongleIDs[0]}}
 }
 
 // F G H J K, as measured on the board, and what each should do.
@@ -110,8 +127,22 @@ func TestFnKeysReportsIgnoredWrite(t *testing.T) {
 	}
 }
 
-func TestFnKeysNeedsCable(t *testing.T) {
-	if err := cmdFnKeys(dongleBoard(&fakeDongle{})); !errors.Is(err, errFnCable) {
-		t.Errorf("err = %v, want errFnCable", err)
+func TestFnKeysResendsDroppedWriteOverDongle(t *testing.T) {
+	f := stockFn()
+	f.drop = 1
+	want := f.fn
+	for l := range want {
+		for k, action := range fnWant {
+			copy(want[l][k*4:], action)
+		}
+	}
+	if err := cmdFnKeys(fnDongleBoard(f)); err != nil {
+		t.Fatal(err)
+	}
+	if f.fn != want {
+		t.Error("the Fn layers differ from the plan")
+	}
+	if f.writes != 11 {
+		t.Errorf("%d writes, want 10 and one resend", f.writes)
 	}
 }
